@@ -21,6 +21,11 @@ internal sealed class HistoryPanel : Form
     static extern IntPtr SendWindowMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode, ExactSpelling = true)]
     static extern IntPtr SetSearchCue(IntPtr window, int message, IntPtr showWhenFocused, string text);
+    [DllImport("user32", CharSet = CharSet.Unicode)]
+    static extern uint RegisterWindowMessage(string lpString);
+    [DllImport("user32")]
+    static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+    static readonly uint QuitMessage = RegisterWindowMessage("ClipToolset.Quit");
 
     protected override CreateParams CreateParams
     {
@@ -807,6 +812,11 @@ internal sealed class HistoryPanel : Form
 
     protected override void WndProc(ref Message message)
     {
+        if (QuitMessage != 0 && message.Msg == (int)QuitMessage)
+        {
+            Application.ExitThread();
+            return;
+        }
         if (message.Msg == 0x02E0) // WM_DPICHANGED
         {
             base.WndProc(ref message);
@@ -2030,8 +2040,21 @@ internal sealed class HistoryPanel : Form
     }
 
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
+        if (args != null && args.Length > 0 && string.Equals(args[0], "--quit", StringComparison.OrdinalIgnoreCase))
+        {
+            if (QuitMessage != 0)
+                PostMessage(new IntPtr(0xFFFF), QuitMessage, IntPtr.Zero, IntPtr.Zero);
+            for (int i = 0; i < 30; i++)
+            {
+                Mutex existing;
+                if (!Mutex.TryOpenExisting(@"Local\ClipToolset.History", out existing)) break;
+                existing.Dispose();
+                Thread.Sleep(100);
+            }
+            return;
+        }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         bool first;

@@ -2,6 +2,13 @@
 
 Локальный менеджер истории буфера обмена, захвата экрана, разметки скриншотов и распознавания текста (OCR) для Windows 10 и Windows 11. Приложение собирается в один автономный исполняемый файл без внешних зависимостей (системный `.NET Framework 4.x`, встроенные `winsqlite3.dll`, `WinRT Windows.Media.Ocr`, `Direct2D/DirectWrite`).
 
+## Скачать
+
+Актуальные сборки автоматически публикуются в разделе **[GitHub Releases](https://github.com/psysht/ClipToolset/releases/latest)**:
+
+- **[Скачать установщик `ClipToolset-Setup.exe`](https://github.com/psysht/ClipToolset/releases/latest/download/ClipToolset-Setup.exe)** — устанавливается в профиль пользователя (`%LOCALAPPDATA%\Programs\ClipToolset`) без запроса прав администратора, создаёт ярлык в меню «Пуск», поддерживает автозапуск и автоматическое обновление поверх запущенной версии.
+- **[Скачать портативную версию `ClipToolset-Portable-x64.zip`](https://github.com/psysht/ClipToolset/releases/latest/download/ClipToolset-Portable-x64.zip)** — работает из любой папки, хранит базу и снимки локально в подпапке `data/`.
+
 ## Основные возможности
 
 - **Панель истории и шаблонов (`Alt+V`):**
@@ -17,23 +24,30 @@
   - Инструменты: **Выбор и перемещение** (`V`, с узловыми маркерами изменения стрелок, рамок и областей размытия), **Стрелка** (`A`), **Нумерация шагов** (`N`), **Перо** (`P`), **Рамка** (`R`), **Маркер** (`H`), **Текст** (`T`, inline-ввод прямо на холсте, редактирование двойным щелчком, контрастная плашка «Фон текста»), **Размытие / мозаика** (`B`), **Ластик** (`E`), **Обрезка** (`C`).
   - Быстрая палитра цветов, `Undo` / `Redo`, масштабирование к курсору (`Ctrl + Колесо мыши`), панорамирование (`Пробел + мышь`), открытие файлов (`Ctrl+O`, Drag & Drop), вставка из буфера (`Ctrl+V`), экспорт в `PNG` / `JPEG (95 / 85 / 60)` и печать (`Ctrl+P`).
 - **Распознавание текста (OCR):**
-  - Выделение произвольной области на снимке (`Ctrl+R`), встроенный **Windows OCR** и поддержка **Tesseract OCR** (`Рус + Eng`, `English`), автокоррекция 8-значных кодов ошибок `0x...`, сравнение версий распознавания и быстрый перенос текста в рабочее окно (`Ctrl+Enter`).
+  - Выделение произвольной области на снимке (`Ctrl+R`), встроенный **Windows OCR** и поддержка **Tesseract OCR** (`Рус + Eng`, `English`).
+  - Улучшенная предобработка (защитные поля в тон фона + подавление цветных ореолов ClearType), контекстная автокоррекция путаницы `О/O → 0` в числах, датах, времени, IP, версиях и hex-кодах `0x...`, быстрая замена `О → 0` в выделенном (`Ctrl+0`), сравнение версий распознавания и мгновенный перенос текста в рабочее окно (`Ctrl+Enter`).
   - Опциональная фоновая индексация снимков для поиска текста внутри изображений из панели истории.
 - **Интерфейс и хранение:**
   - Автоматическая синхронизация со светлой/тёмной темой Windows 10/11 (или ручной выбор), нативные скругления DWM и поддержка `PerMonitorV2` HiDPI.
-  - Локальное портативное хранение в `data/history.sqlite` (`WAL`) и `data/images/*.png`.
+  - Локальное хранение в `data/history.sqlite` (`WAL`) и `data/images/*.png`.
 
-## Сборка и запуск тестов
+## Сборка и авторелизы
 
-Для сборки не требуются Visual Studio или NuGet — используется штатный компилятор Windows PowerShell + `.NET Framework 4.x`:
+Для локальной сборки не требуются Visual Studio или NuGet — используется штатный компилятор Windows PowerShell + `.NET Framework 4.x`:
 
 ```powershell
 # Запуск автотестов
 powershell -ExecutionPolicy Bypass -File .\build.ps1 -Test
 
-# Сборка портативного dist\ClipToolset.exe
-powershell -ExecutionPolicy Bypass -File .\build.ps1
+# Сборка dist\ClipToolset.exe и портативного архива dist\ClipToolset-Portable.zip
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -Portable
 
 # Сборка установщика dist\ClipToolset-Setup.exe (при наличии Inno Setup 6/7)
 powershell -ExecutionPolicy Bypass -File .\build.ps1 -Installer
 ```
+
+### Выпуск нового релиза на GitHub
+Пайплайн [`.github/workflows/release.yml`](.github/workflows/release.yml) автоматически прогоняет тесты, компилирует `ClipToolset-Setup.exe` через Inno Setup, формирует портативный ZIP и публикует GitHub Release:
+1. Увеличьте версию `AssemblyFileVersion` в `src/AssemblyInfo.cs` (например, `1.2.2.0`) и отправьте коммит в ветку `main` — релиз `v1.2.2` создастся автоматически; **или**
+2. Отправьте тег `git tag v1.2.2 && git push --tags`; **или**
+3. Запустите workflow **Build & Auto-Release** вручную во вкладке Actions на GitHub.

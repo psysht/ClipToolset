@@ -23,7 +23,8 @@ internal sealed class HistoryEntry
         Title = title;
         HasImage = hasImage;
         IsFiles = files;
-        recognizedText = ocrText;
+        int ignoredCorrected;
+        recognizedText = string.IsNullOrEmpty(ocrText) ? ocrText : WindowsErrorCodes.Normalize(ocrText, out ignoredCorrected);
         LocalOnly = localOnly;
         UsedUnix = usedUnix;
         ImageWidth = imageWidth;

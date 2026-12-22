@@ -284,6 +284,45 @@ internal static class ClipToolsetTests
         string norm = WindowsErrorCodes.Normalize("Ошибка 0х8007000Е при запуске", out corrected);
         Assert(corrected == 1 && norm.Contains("0x8007000E"), "Cyrillic lookalikes normalized in 0x error code");
 
+        // Short & 64-bit hex + GUID
+        string hexAndGuid = WindowsErrorCodes.Normalize(
+            "Адрес 0x00007FF81A2BОООО, код 0xО, id 6dc393e7-6beО-4495-a686-c2554cc6a9f5", out corrected);
+        Assert(hexAndGuid == "Адрес 0x00007FF81A2B0000, код 0x0, id 6dc393e7-6be0-4495-a686-c2554cc6a9f5",
+            "Hex and GUID normalized: " + hexAndGuid);
+
+        // Numbers, dates, times, IPs, ports, versions, money, units, indexers, comparisons
+        string rich = WindowsErrorCodes.Normalize(
+            "Дата О5.12.2О26 О7:51:О9 (ОО:ОО), IP 192.168.О.1:8О8О, v1.2.О, порт 4О4, ISO9ОО1, " +
+            "договор № ОО42 на 15 ООО,ОО ₽, скидка О%, размер О МБ, доля О,25, arr[О], rc = О;", out corrected);
+        string expectedRich =
+            "Дата 05.12.2026 07:51:09 (00:00), IP 192.168.0.1:8080, v1.2.0, порт 404, ISO9001, " +
+            "договор № 0042 на 15 000,00 ₽, скидка 0%, размер 0 МБ, доля 0,25, arr[0], rc = 0;";
+        Assert(rich == expectedRich, "Rich numeric normalization failed. Got: " + rich);
+
+        // Negative tests: normal Russian & English words, abbreviations, and chemical formulas must stay untouched!
+        string prose = "ООО «Ромашка» и ОАО «Север» подготовили отчёт о работе — о проекте 15 ООО подали заявки. " +
+            "Охрана, охота, без охов и охав. Химия: H2O, CO2, O2 и O3.";
+        string untouched = WindowsErrorCodes.Normalize(prose, out corrected);
+        Assert(corrected == 0 && untouched == prose, "Prose false positive detected: " + untouched);
+
+        // Manual selection helper
+        int replacedChars;
+        Assert(WindowsErrorCodes.ReplaceAllZeroLookalikes("SN-ОА-oO", out replacedChars) == "SN-0А-00" && replacedChars == 3,
+            "Manual O->0 selection helper");
+
+        // Legacy OCR text inside HistoryEntry matches clean zero query
+        var legacyEntry = new HistoryEntry("1", "", null, true, false, "Ошибка сокета 1ОО54 при подключении");
+        Assert(legacyEntry.Matches("10054") && legacyEntry.MatchedOnlyByOcr("10054"),
+            "HistoryEntry normalizes legacy OCR text for search");
+
+        // Backdrop estimation for dark vs light crops
+        using (var darkCrop = new Bitmap(24, 24))
+        {
+            using (var g = Graphics.FromImage(darkCrop)) g.Clear(Color.FromArgb(30, 30, 30));
+            Color darkBg = Recognition.EstimateBackdropGray(darkCrop);
+            Assert(darkBg.R < 50 && darkBg.R == darkBg.G && darkBg.G == darkBg.B, "Dark crop backdrop estimated");
+        }
+
         var versions = new OcrResultVersions();
         versions.Add(new OcrResultVersions.Result("Первый", "WinOCR", 0), "", 0, 0);
         versions.Add(new OcrResultVersions.Result("Второй", "Tesseract", 0), "Первый (правка)", 2, 3);

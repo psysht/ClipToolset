@@ -1,6 +1,7 @@
 ﻿param(
     [switch]$Installer,
     [string]$InnoCompiler,
+    [switch]$Portable,
     [switch]$Test
 )
 
@@ -46,6 +47,7 @@ New-Item -ItemType Directory -Path $stage | Out-Null
 $outputName = Join-Path $stage 'ClipToolset.exe'
 $testOutput = Join-Path $stage 'ClipToolset.Tests.exe'
 $setup = Join-Path $stage 'ClipToolset-Setup.exe'
+$portableZip = Join-Path $stage 'ClipToolset-Portable.zip'
 try {
     if ($Test) {
         & "$framework\csc.exe" /nologo /target:exe /main:ClipToolsetTests /platform:x64 /codepage:65001 "/out:$testOutput" /r:System.Drawing.dll /r:System.Windows.Forms.dll "/r:$framework\System.Runtime.WindowsRuntime.dll" "/r:$framework\System.Runtime.dll" "/r:$framework\System.Runtime.InteropServices.WindowsRuntime.dll" @references @drawingReferences @icons src\*.cs tests\*.cs
@@ -60,19 +62,30 @@ try {
         & $InnoCompiler /Qp "/O$stage" "/DAppBinary=$outputName" installer.iss
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
+    if ($Portable) {
+        $portableStage = Join-Path $stage 'portable'
+        New-Item -ItemType Directory -Force -Path $portableStage | Out-Null
+        Copy-Item -LiteralPath $outputName -Destination (Join-Path $portableStage 'ClipToolset.exe') -Force
+        if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'README.md')) {
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Destination (Join-Path $portableStage 'README.md') -Force
+        }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::CreateFromDirectory($portableStage, $portableZip)
+    }
     $oldUpdate = Join-Path $PSScriptRoot "dist\ClipToolset-update.exe"
     foreach ($process in (Get-Process -Name ClipToolset,ClipToolset-update -ErrorAction SilentlyContinue)) {
         if ($process.Path -in @($target, $oldUpdate)) {
-            $process.Kill()
-            if (!$process.WaitForExit(5000)) { throw "ClipToolset не завершился." }
+            & $outputName --quit | Out-Null
+            if (!$process.HasExited -and !$process.WaitForExit(2000)) {
+                $process.Kill()
+                if (!$process.WaitForExit(5000)) { throw "ClipToolset не завершился." }
+            }
         }
     }
     Copy-Item -LiteralPath $outputName -Destination $target -Force
     if ($Installer) { Copy-Item -LiteralPath $setup -Destination (Join-Path $PSScriptRoot "dist\ClipToolset-Setup.exe") -Force }
+    if ($Portable) { Copy-Item -LiteralPath $portableZip -Destination (Join-Path $PSScriptRoot "dist\ClipToolset-Portable.zip") -Force }
     if (Test-Path -LiteralPath $oldUpdate) { Remove-Item -LiteralPath $oldUpdate }
 } finally {
-    foreach ($artifact in $outputName,$testOutput,$setup) {
-        if (Test-Path -LiteralPath $artifact) { Remove-Item -LiteralPath $artifact }
-    }
-    Remove-Item -LiteralPath $stage -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
 }

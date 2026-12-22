@@ -1,7 +1,6 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Text;
@@ -63,8 +62,9 @@ internal static class TesseractOcr
             if (!HasModel(executable, model))
                 throw new FileNotFoundException("В папке tessdata отсутствует языковая модель " + model + ".traineddata.");
 
-        const int border = 8;
+        const int border = 12;
         int scale = Math.Max(source.Width, source.Height) <= 1400 ? 2 : 1;
+        Color backdrop = Recognition.EstimateBackdropGray(source);
         using (var buffer = new MemoryStream())
         {
             int width = source.Width * scale, height = source.Height * scale;
@@ -72,9 +72,7 @@ internal static class TesseractOcr
             {
                 using (var g = Graphics.FromImage(image))
                 {
-                    g.Clear(Color.White);
-                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    g.DrawImage(source, border, border, width, height);
+                    Recognition.DrawPreparedForOcr(g, source, new Rectangle(border, border, width, height), backdrop);
                 }
                 image.Save(buffer, ImageFormat.Png);
             }
@@ -108,7 +106,7 @@ internal static class TesseractOcr
         var errors = process.StandardError.ReadToEndAsync();
         buffer.Position = 0;
         try { await buffer.CopyToAsync(process.StandardInput.BaseStream); }
-        catch (IOException) { /* The process can reject its input before the pipe is written. */ }
+        catch (IOException) { }
         finally { process.StandardInput.Close(); }
         await Task.WhenAll(output, errors);
         process.WaitForExit();

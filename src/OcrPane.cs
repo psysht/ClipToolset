@@ -19,7 +19,8 @@ internal sealed class OcrPane : UserControl
     readonly ToolStrip tools = UiTheme.Toolbar();
     readonly ToolStripSplitButton copy = new ToolStripSplitButton("Копировать текст") { Enabled = false };
     readonly ToolStripButton repeat = new ToolStripButton("Повторить OCR") { Enabled = false };
-    readonly ToolStripButton fixCodes = new ToolStripButton("Уточнять коды 0x") { CheckOnClick = true, Checked = true };
+    readonly ToolStripButton fixCodes = new ToolStripButton("Уточнять 0 и коды") { CheckOnClick = true, Checked = true };
+    readonly ToolStripButton zeroReplace = new ToolStripButton("О → 0") { Enabled = false };
     readonly ToolStripComboBox language = new ToolStripComboBox {
         DropDownStyle = ComboBoxStyle.DropDownList, AutoSize = false, Width = 142
     };
@@ -52,6 +53,11 @@ internal sealed class OcrPane : UserControl
                 e.SuppressKeyPress = true;
                 CopyResult(result.SelectionLength > 0, closeHostAfterCopy != null);
             }
+            else if (e.Control && (e.KeyCode == Keys.D0 || e.KeyCode == Keys.NumPad0) && result.TextLength > 0)
+            {
+                e.SuppressKeyPress = true;
+                ApplyZeroFixToSelectionOrAll();
+            }
         };
 
         engine.ComboBox.BackColor = UiTheme.Surface;
@@ -62,8 +68,12 @@ internal sealed class OcrPane : UserControl
 
         language.ComboBox.BackColor = UiTheme.Surface;
         language.ComboBox.ForeColor = UiTheme.Ink;
-        foreach (var item in Windows.Media.Ocr.OcrEngine.AvailableRecognizerLanguages)
-            language.Items.Add(new LanguageChoice(item.LanguageTag, item.NativeName));
+        try
+        {
+            foreach (var item in Windows.Media.Ocr.OcrEngine.AvailableRecognizerLanguages)
+                language.Items.Add(new LanguageChoice(item.LanguageTag, item.NativeName));
+        }
+        catch { }
         language.DropDown += delegate {
             int width = language.Width;
             foreach (LanguageChoice item in language.Items)
@@ -85,7 +95,22 @@ internal sealed class OcrPane : UserControl
             var choice = language.SelectedItem as LanguageChoice;
             if (choice != null) Remember(LanguageSetting, choice.Tag);
         };
-        fixCodes.CheckedChanged += delegate { Remember(FixCodesSetting, fixCodes.Checked ? "1" : "0"); };
+        fixCodes.CheckedChanged += delegate {
+            Remember(FixCodesSetting, fixCodes.Checked ? "1" : "0");
+            if (fixCodes.Checked && result.TextLength > 0)
+            {
+                int corrected;
+                string updated = WindowsErrorCodes.Normalize(result.Text, out corrected);
+                if (corrected > 0)
+                {
+                    int caret = Math.Min(result.SelectionStart, updated.Length);
+                    result.Text = updated;
+                    result.Select(caret, 0);
+                    status.Text = "Уточнено нулей и кодов: " + corrected;
+                }
+            }
+        };
+
         copy.Image = UiIcons.Get("copy");
         copy.ButtonClick += delegate { CopyResult(false, false); };
         copy.ToolTipText = "Копировать весь текст. В меню кнопки доступно «Копировать и закрыть» (Ctrl+Enter).";
@@ -99,11 +124,20 @@ internal sealed class OcrPane : UserControl
             copySelection.Enabled = result.SelectionLength > 0;
             if (copyClose != null) copyClose.Enabled = result.TextLength > 0;
         };
-        result.TextChanged += delegate { copy.Enabled = result.TextLength > 0; };
+        result.TextChanged += delegate {
+            bool hasText = result.TextLength > 0;
+            copy.Enabled = hasText;
+            zeroReplace.Enabled = hasText;
+        };
         repeat.ToolTipText = "Распознать ту же область с текущим движком и языком. Предыдущий текст можно будет показать снова.";
         repeat.Click += async delegate { await Recognize(); };
-        fixCodes.ToolTipText = "Уточнять похожие символы в восьмизначных кодах Windows.";
-        tools.Items.AddRange(new ToolStripItem[] { engine, new ToolStripLabel("Язык"), language, repeat, copy, fixCodes });
+        fixCodes.ToolTipText = "Автоматически исправлять буквы О/O вместо цифры 0 в числах, датах, IP, версиях и кодах 0x.";
+        zeroReplace.ToolTipText = "Заменить все буквы О/O на цифру 0 в выделенном фрагменте (Ctrl+0). Без выделения — уточнить числа во всём тексте.";
+        zeroReplace.Click += delegate { ApplyZeroFixToSelectionOrAll(); };
+
+        tools.Items.AddRange(new ToolStripItem[] {
+            engine, new ToolStripLabel("Язык"), language, repeat, copy, fixCodes, zeroReplace
+        });
         compare.Click += delegate {
             var next = versions.Switch(result.Text, result.SelectionStart, result.SelectionLength);
             ShowResult(next);
@@ -116,6 +150,38 @@ internal sealed class OcrPane : UserControl
         Controls.Add(result);
         Controls.Add(footer);
         Controls.Add(tools);
+    }
+
+    internal void ApplyZeroFixToSelectionOrAll()
+    {
+        if (result.TextLength == 0) return;
+        if (result.SelectionLength > 0)
+        {
+            int start = result.SelectionStart;
+            int replaced;
+            string converted = WindowsErrorCodes.ReplaceAllZeroLookalikes(result.SelectedText, out replaced);
+            if (replaced > 0)
+            {
+                result.SelectedText = converted;
+                result.Select(start, converted.Length);
+                status.Text = "В выделенном фрагменте заменено О → 0: " + replaced;
+            }
+            else status.Text = "В выделенном фрагменте нет букв О или O.";
+            result.Focus();
+            return;
+        }
+
+        int corrected;
+        string normalized = WindowsErrorCodes.Normalize(result.Text, out corrected);
+        if (corrected > 0)
+        {
+            int caret = Math.Min(result.SelectionStart, normalized.Length);
+            result.Text = normalized;
+            result.Select(caret, 0);
+            status.Text = "Уточнено нулей и кодов: " + corrected;
+        }
+        else status.Text = "Чисел с ошибочной буквой О/O не обнаружено. Выделите фрагмент вручную и нажмите «О → 0» (Ctrl+0).";
+        result.Focus();
     }
 
     internal static int PreferredLanguageIndex(string[] tags, string preferred)
@@ -218,8 +284,8 @@ internal sealed class OcrPane : UserControl
         compare.Visible = versions.HasAlternative;
         compare.Text = versions.ShowingPrevious ? "Последний результат" : "Предыдущий результат";
         status.Text = version.Source + (version.Corrected > 0
-            ? " · Уточнено кодов: " + version.Corrected
-            : " · Проверьте текст (Ctrl+Enter — копировать и закрыть).");
+            ? " · Уточнено нулей и кодов: " + version.Corrected
+            : " · Проверьте текст (Ctrl+0 — О→0, Ctrl+Enter — копировать и закрыть).");
     }
 
     sealed class LanguageChoice

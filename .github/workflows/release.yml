@@ -1,0 +1,170 @@
+name: Build & Auto-Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Версия релиза (необязательно, например 1.2.1; по умолчанию берётся из src/AssemblyInfo.cs)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, Test & Release (Windows x64)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: meta
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $assemblyFile = 'src/AssemblyInfo.cs'
+          $content = Get-Content -LiteralPath $assemblyFile -Raw
+
+          $requested = '${{ inputs.version }}'.Trim().TrimStart('v', 'V')
+          if (-not $requested -and '${{ github.ref_type }}' -eq 'tag') {
+              $requested = '${{ github.ref_name }}'.Trim().TrimStart('v', 'V')
+          }
+
+          if ($requested) {
+              $parts = $requested.Split('.')
+              while ($parts.Count -lt 4) { $parts += '0' }
+              $fourPart = ($parts[0..3] -join '.')
+              $content = $content -replace 'AssemblyVersion\("[^"]+"\)', "AssemblyVersion(`"$fourPart`")"
+              $content = $content -replace 'AssemblyFileVersion\("[^"]+"\)', "AssemblyFileVersion(`"$fourPart`")"
+              Set-Content -LiteralPath $assemblyFile -Value $content -Encoding UTF8 -NoNewline
+          }
+
+          if ($content -notmatch 'AssemblyFileVersion\("([0-9]+)\.([0-9]+)\.([0-9]+)\.([0-9]+)"\)') {
+              throw "Не удалось прочитать AssemblyFileVersion из $assemblyFile"
+          }
+          $shortVer = if ($Matches[4] -eq '0') { "$($Matches[1]).$($Matches[2]).$($Matches[3])" } else { "$($Matches[1]).$($Matches[2]).$($Matches[3]).$($Matches[4])" }
+          $tag = "v$shortVer"
+
+          Write-Host "Resolved version: $shortVer (tag: $tag)"
+          "version=$shortVer" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Locate or install Inno Setup 6
+        id: inno
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $candidates = @(
+              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+              "${env:ProgramFiles}\Inno Setup 6\ISCC.exe",
+              "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe",
+              "${env:ProgramFiles}\Inno Setup 7\ISCC.exe"
+          )
+          $iscc = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $iscc) {
+              $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+              if ($cmd) { $iscc = $cmd.Source }
+          }
+          if (-not $iscc) {
+              Write-Host "Installing Inno Setup via Chocolatey..."
+              choco install innosetup -y --no-progress
+              $iscc = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          }
+          if (-not $iscc -or -not (Test-Path -LiteralPath $iscc)) {
+              throw "ISCC.exe not found after installation."
+          }
+          Write-Host "Using Inno Setup compiler: $iscc"
+          "iscc=$iscc" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Run automated tests
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File .\build.ps1 -Test
+
+      - name: Build binary, Inno Setup installer, and Portable archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = '${{ steps.meta.outputs.version }}'
+          $iscc = '${{ steps.inno.outputs.iscc }}'
+
+          powershell -ExecutionPolicy Bypass -File .\build.ps1 -Installer -Portable -InnoCompiler "$iscc"
+
+          $outDir = 'release-assets'
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+
+          Copy-Item -LiteralPath 'dist\ClipToolset-Setup.exe' -Destination "$outDir\ClipToolset-Setup-v$ver.exe" -Force
+          Copy-Item -LiteralPath 'dist\ClipToolset-Setup.exe' -Destination "$outDir\ClipToolset-Setup.exe" -Force
+          Copy-Item -LiteralPath 'dist\ClipToolset-Portable.zip' -Destination "$outDir\ClipToolset-Portable-v$ver-x64.zip" -Force
+          Copy-Item -LiteralPath 'dist\ClipToolset-Portable.zip' -Destination "$outDir\ClipToolset-Portable-x64.zip" -Force
+
+          Push-Location $outDir
+          try {
+              $hashes = Get-ChildItem -File | Sort-Object Name | ForEach-Object {
+                  $h = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+                  "$h  $($_.Name)"
+              }
+              $hashes | Set-Content -LiteralPath 'SHA256SUMS.txt' -Encoding UTF8
+          } finally {
+              Pop-Location
+          }
+          Get-ChildItem -LiteralPath $outDir | Format-Table Name, Length -AutoSize
+
+      - name: Upload CI build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClipToolset-v${{ steps.meta.outputs.version }}
+          path: release-assets/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = '${{ steps.meta.outputs.tag }}'
+          $ver = '${{ steps.meta.outputs.version }}'
+          $forceUpdate = ('${{ github.ref_type }}' -eq 'tag') -or ('${{ github.event_name }}' -eq 'workflow_dispatch' -and '${{ inputs.version }}' -ne '')
+
+          $exists = $false
+          & gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { $exists = $true }
+
+          $assetFiles = @(Get-ChildItem -LiteralPath 'release-assets' -File | Select-Object -ExpandProperty FullName)
+
+          if (-not $exists) {
+              Write-Host "Creating new GitHub Release $tag..."
+              $notes = @(
+                  "### Установка и запуск ClipToolset v$ver",
+                  "",
+                  "- **Установщик для Windows 10/11 (x64):** ``ClipToolset-Setup-v$ver.exe`` (установка в профиль пользователя без запроса прав администратора, ярлык в меню «Пуск», опция автозапуска и автоматическое обновление поверх запущенной версии).",
+                  "- **Портативная версия:** ``ClipToolset-Portable-v$ver-x64.zip`` (хранит базу истории и изображения в папке ``data`` рядом с ``ClipToolset.exe``).",
+                  "- Контрольные суммы SHA-256 приложены в ``SHA256SUMS.txt``."
+              ) -join "`n"
+
+              & gh release create $tag @assetFiles `
+                  --target "${{ github.sha }}" `
+                  --title "ClipToolset v$ver" `
+                  --notes "$notes" `
+                  --generate-notes
+              if ($LASTEXITCODE -ne 0) { throw "gh release create failed with code $LASTEXITCODE" }
+          } elseif ($forceUpdate) {
+              Write-Host "Updating assets on existing GitHub Release $tag..."
+              & gh release upload $tag @assetFiles --clobber
+              if ($LASTEXITCODE -ne 0) { throw "gh release upload failed with code $LASTEXITCODE" }
+          } else {
+              Write-Host "Release $tag already exists. Bump AssemblyFileVersion in src/AssemblyInfo.cs or push a new v* tag to publish a new release."
+          }

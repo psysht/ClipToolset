@@ -1,0 +1,19 @@
+# Build outputs & installers
+/dist/
+/bin/
+/obj/
+
+# Local runtime clipboard data & backups (sensitive)
+/data/
+/archive/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# IDE & OS files
+/.vs/
+/.idea/
+*.user
+*.suo
+Thumbs.db
+Desktop.ini

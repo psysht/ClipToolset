@@ -1,0 +1,343 @@
+using System;
+using System.Drawing;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+internal static class ClipToolsetTests
+{
+    [DllImport("winsqlite3.dll", CharSet = CharSet.Unicode)] static extern int sqlite3_open16(string path, out IntPtr db);
+    [DllImport("winsqlite3.dll")] static extern int sqlite3_close(IntPtr db);
+    [DllImport("winsqlite3.dll", CharSet = CharSet.Unicode)] static extern int sqlite3_prepare16_v2(IntPtr db, string sql, int bytes, out IntPtr stmt, IntPtr tail);
+    [DllImport("winsqlite3.dll")] static extern int sqlite3_bind_blob(IntPtr stmt, int index, byte[] value, int bytes, IntPtr destructor);
+    [DllImport("winsqlite3.dll")] static extern int sqlite3_step(IntPtr stmt);
+    [DllImport("winsqlite3.dll")] static extern int sqlite3_finalize(IntPtr stmt);
+
+    static int passed;
+
+    [STAThread]
+    static int Main()
+    {
+        try
+        {
+            TestIconsAndThemes();
+            TestShortcuts();
+            TestEmojiCatalog();
+            TestMarkupToolsAndHandles();
+            TestHistoryStoreFiltersAndMigration();
+            TestOcrHelpers();
+            TestPlacementAndZoom();
+            TestUiFormsConstruction();
+            Console.WriteLine("ALL TESTS PASSED (" + passed + " assertions).");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("TEST FAILED: " + ex);
+            return 1;
+        }
+    }
+
+    static void Assert(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException("Assertion failed: " + message);
+        passed++;
+    }
+
+    static void TestIconsAndThemes()
+    {
+        string[] allIcons = {
+            "arrow", "blur", "close", "copy", "crop", "delete", "emoji", "eraser",
+            "eye", "favorite", "highlight", "history", "lock", "more", "ocr", "pen",
+            "pin", "print", "rectangle", "redo", "region", "save", "screen", "search",
+            "select", "settings", "step", "text", "timer", "undo", "window"
+        };
+        UiTheme.SetMode("light");
+        Assert(!UiTheme.IsDark, "Light mode should not be dark");
+        foreach (string name in allIcons)
+        {
+            Bitmap icon24 = UiIcons.Get(name, 24);
+            Bitmap icon36 = UiIcons.GetForDpi(name, 20, 144);
+            Assert(icon24 != null && icon24.Width == 24 && icon24.Height == 24, "24px icon " + name);
+            Assert(icon36 != null && icon36.Width == 30 && icon36.Height == 30, "150% DPI icon " + name);
+        }
+
+        UiTheme.SetMode("dark");
+        Assert(UiTheme.IsDark || SystemInformation.HighContrast, "Dark mode active");
+        Bitmap darkIcon = UiIcons.Get("settings", 24);
+        Assert(darkIcon != null && darkIcon.Width == 24, "Dark mode icon rendered");
+        using (Bitmap swatch = UiIcons.Swatch(Color.Red, 18))
+            Assert(swatch.Width == 18 && swatch.Height == 18, "Color swatch rendered");
+        UiTheme.SetMode("system");
+    }
+
+    static void TestShortcuts()
+    {
+        uint mod, vk;
+        string err;
+        Assert(HistoryShortcut.TryParse("Alt+V", out mod, out vk, out err) && mod == 1 && vk == 'V', "Alt+V parse");
+        Assert(HistoryShortcut.TryParse("PrintScreen", out mod, out vk, out err) && mod == 0 && vk == 0x2C, "Bare PrintScreen parse");
+        Assert(HistoryShortcut.TryParse("Shift+PrintScreen", out mod, out vk, out err) && mod == 4 && vk == 0x2C, "Shift+PrintScreen parse");
+        Assert(HistoryShortcut.TryParse("F12", out mod, out vk, out err) && mod == 0 && vk == 0x7B, "Bare F12 parse");
+        Assert(!HistoryShortcut.TryParse("V", out mod, out vk, out err), "Bare letter must be rejected");
+
+        string splitMod, splitKey;
+        HistoryShortcut.Split("PrintScreen", out splitMod, out splitKey);
+        Assert(splitMod == "Без модификатора" && splitKey == "PrintScreen", "Split bare PrintScreen");
+        Assert(HistoryShortcut.Format(splitMod, splitKey) == "PrintScreen", "Format bare PrintScreen");
+    }
+
+    static void TestEmojiCatalog()
+    {
+        var all = Emoji.Search("");
+        Assert(all.Count >= 50, "Expanded emoji catalog loaded");
+        var check = Emoji.Search("галочка");
+        Assert(check.Count > 0 && check[0].Symbol == "✅", "Russian emoji search");
+
+        string recents = Emoji.RecordRecent("", "🔥");
+        recents = Emoji.RecordRecent(recents, "🚀");
+        var ordered = Emoji.Search("", recents);
+        Assert(ordered[0].Symbol == "🚀" && ordered[1].Symbol == "🔥", "Recent emojis promoted to top");
+    }
+
+    static void TestMarkupToolsAndHandles()
+    {
+        var bmp = new Bitmap(160, 120);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Color.White);
+            g.FillRectangle(Brushes.Black, 10, 10, 40, 40);
+        }
+        using (var doc = new Markup(bmp))
+        {
+            // Step numbering & smart decrement on Erase
+            var s1 = new Mark { Tool = MarkTool.Step, Color = Color.Red };
+            s1.Points.Add(new Point(20, 20));
+            doc.Add(s1);
+            Assert(s1.Number == 1 && doc.NextStep == 2, "First step is 1");
+
+            var s2 = new Mark { Tool = MarkTool.Step, Color = Color.Yellow };
+            s2.Points.Add(new Point(60, 20));
+            doc.Add(s2);
+            Assert(s2.Number == 2 && doc.NextStep == 3, "Second step is 2");
+
+            doc.Erase(new Point(60, 20));
+            Assert(doc.NextStep == 2, "Erasing last step resets NextStep to 2");
+
+            // Select & Move with Undo/Redo
+            Mark hit = doc.HitTest(new Point(20, 20));
+            Assert(hit == s1, "HitTest found step 1");
+            doc.Move(s1, 15, 10);
+            Assert(s1.Points[0] == new Point(35, 30), "Mark moved");
+            doc.Undo();
+            Assert(s1.Points[0] == new Point(20, 20), "Mark move undone");
+            doc.Redo();
+            Assert(s1.Points[0] == new Point(35, 30), "Mark move redone");
+
+            // Arrow endpoint handles & Reshape Undo/Redo
+            var arrow = new Mark { Tool = MarkTool.Arrow, Color = Color.Blue, Width = 4 };
+            arrow.Points.Add(new Point(10, 80));
+            arrow.Points.Add(new Point(90, 80));
+            doc.Add(arrow);
+            Assert(arrow.GetHandles().Length == 2, "Arrow exposes 2 handles");
+            Assert(arrow.HitHandle(new Point(91, 81), 6) == 1, "Hit arrow tip handle");
+            Point[] beforeArrow = arrow.Points.ToArray();
+            arrow.ApplyHandleDrag(1, beforeArrow, new Point(120, 95), false);
+            Point[] afterArrow = arrow.Points.ToArray();
+            doc.Reshape(arrow, beforeArrow, afterArrow);
+            Assert(arrow.Points[1] == new Point(120, 95), "Arrow reshaped");
+            doc.Undo();
+            Assert(arrow.Points[1] == new Point(90, 80), "Arrow reshape undone");
+
+            // Frame corner handles with Shift square constraint
+            var frame = new Mark { Tool = MarkTool.Frame, Color = Color.Green, Width = 2 };
+            frame.Points.Add(new Point(20, 20));
+            frame.Points.Add(new Point(60, 50));
+            doc.Add(frame);
+            Assert(frame.GetHandles().Length == 4, "Frame exposes 4 corner handles");
+            Point[] beforeFrame = frame.Points.ToArray();
+            frame.ApplyHandleDrag(2, beforeFrame, new Point(70, 90), true);
+            Assert(frame.Bounds.Width == frame.Bounds.Height && frame.Bounds.Width == 50, "Shift-dragged frame corner constrained to square");
+
+            // Text annotation with TextBackground & UpdateText Undo/Redo
+            var textMark = new Mark {
+                Tool = MarkTool.Text, Color = Color.Red, FontSize = 20,
+                TextBackground = true, Text = "Ошибка 500"
+            };
+            textMark.Points.Add(new Point(30, 60));
+            doc.Add(textMark);
+            doc.UpdateText(textMark, "Исправлено");
+            Assert(textMark.Text == "Исправлено", "Text mark updated");
+            doc.Undo();
+            Assert(textMark.Text == "Ошибка 500", "Text edit undone");
+
+            // Blur / Pixelate rendering
+            var blur = new Mark { Tool = MarkTool.Blur, Width = 4 };
+            blur.Points.Add(new Point(5, 5));
+            blur.Points.Add(new Point(55, 55));
+            doc.Add(blur);
+            Assert(doc.HitTest(new Point(30, 30)) == blur, "Blur mark hit inside bounds");
+
+            using (Bitmap rendered = doc.Render())
+            {
+                Assert(rendered.Width == 160 && rendered.Height == 120, "Rendered full dimensions");
+                Color edgePixel = rendered.GetPixel(10, 10);
+                Assert(edgePixel.R > 0 && edgePixel.R < 255, "Pixelate blended high-contrast boundary");
+            }
+
+            // Crop + Undo
+            doc.Crop(new Rectangle(10, 10, 50, 40));
+            Assert(doc.View == new Rectangle(10, 10, 50, 40), "Cropped view");
+            doc.Undo();
+            Assert(doc.View == new Rectangle(0, 0, 160, 120), "Crop undone");
+        }
+    }
+
+    static void TestHistoryStoreFiltersAndMigration()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "ClipToolset-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            byte[] samplePng;
+            using (var img = new Bitmap(320, 180))
+            {
+                using (var g = Graphics.FromImage(img)) g.Clear(Color.CornflowerBlue);
+                var tmpClip = new ClipContent();
+                tmpClip.SetImage(img);
+                samplePng = tmpClip.Png;
+            }
+
+            int parsedW, parsedH;
+            Assert(HistoryStore.TryReadPngDimensions(samplePng, out parsedW, out parsedH) &&
+                parsedW == 320 && parsedH == 180, "PNG IHDR parser reads exact width and height");
+
+            using (var store = new HistoryStore(tempDir))
+            {
+                store.Remember(new ClipContent { Text = "Обычная строка", Html = "<b>Обычная строка</b>" });
+                store.Remember(new ClipContent { Text = "SecretPass123!", LocalOnly = true });
+                store.Remember(new ClipContent { Text = @"C:\temp\a.txt", ImageKey = "files" });
+
+                var imgClip = new ClipContent();
+                using (var img = ClipContent.Decode(samplePng)) imgClip.SetImage(img);
+                store.Remember(imgClip);
+
+                string imagesPath = Path.Combine(tempDir, "images");
+                Assert(Directory.Exists(imagesPath) && Directory.GetFiles(imagesPath, "*.png").Length == 1,
+                    "Image stored externally in data/images/");
+
+                // ContentType filtering
+                Assert(store.Recent(false, null, false, 50, HistoryStore.ContentFilter.All).Count == 4, "Filter All = 4");
+                Assert(store.Recent(false, null, false, 50, HistoryStore.ContentFilter.ImagesOnly).Count == 1, "Filter ImagesOnly = 1");
+                Assert(store.Recent(false, null, false, 50, HistoryStore.ContentFilter.FilesOnly).Count == 1, "Filter FilesOnly = 1");
+                Assert(store.Recent(false, null, false, 50, HistoryStore.ContentFilter.TextOnly).Count == 2, "Filter TextOnly = 2");
+
+                // Cyrillic case-insensitive search
+                var found = store.Recent(false, "ОБЫЧНАЯ", false, 50);
+                Assert(found.Count == 1 && found[0].Content == "Обычная строка", "Cyrillic case-insensitive search works");
+
+                // Save favorite template
+                store.SaveFavorite(null, "Добрый день! Спасибо за обращение.", "Приветствие");
+                var favs = store.Recent(false, null, true, 50);
+                Assert(favs.Count == 1 && favs[0].Pinned && favs[0].Title == "Приветствие", "Favorite saved");
+
+                // ClearHistory keeps favorite & prunes orphan external PNG files
+                store.ClearHistory();
+                Assert(Directory.GetFiles(imagesPath, "*.png").Length == 0, "Orphan image files pruned on ClearHistory");
+            }
+
+            // Inject a legacy inline PNG BLOB directly into SQLite (simulating v1.0.12 database)
+            string dbFile = Path.Combine(tempDir, "history.sqlite");
+            IntPtr rawDb;
+            Assert(sqlite3_open16(dbFile, out rawDb) == 0, "Raw SQLite open");
+            try
+            {
+                IntPtr stmt;
+                sqlite3_prepare16_v2(rawDb,
+                    "INSERT INTO clips(content,image_key,png,used,position) VALUES('','legacykey',?,strftime('%s','now'),999)",
+                    -1, out stmt, IntPtr.Zero);
+                sqlite3_bind_blob(stmt, 1, samplePng, samplePng.Length, new IntPtr(-1));
+                Assert(sqlite3_step(stmt) == 101, "Inserted legacy inline PNG BLOB");
+                sqlite3_finalize(stmt);
+            }
+            finally { sqlite3_close(rawDb); }
+
+            // Reopen HistoryStore: constructor automatically migrates inline BLOB to data/images/ and extracts dimensions!
+            using (var reopened = new HistoryStore(tempDir))
+            {
+                var imgs = reopened.Recent(false, null, false, 50, HistoryStore.ContentFilter.ImagesOnly);
+                Assert(imgs.Count == 1 && imgs[0].ImageWidth == 320 && imgs[0].ImageHeight == 180,
+                    "Legacy BLOB migrated to disk with IHDR dimensions extracted");
+                var loaded = reopened.Load(imgs[0].Id);
+                Assert(loaded.Png != null && loaded.Png.Length == samplePng.Length,
+                    "Migrated legacy image loads intact from data/images/");
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, true); } catch { }
+        }
+    }
+
+    static void TestOcrHelpers()
+    {
+        int corrected;
+        string norm = WindowsErrorCodes.Normalize("Ошибка 0х8007000Е при запуске", out corrected);
+        Assert(corrected == 1 && norm.Contains("0x8007000E"), "Cyrillic lookalikes normalized in 0x error code");
+
+        var versions = new OcrResultVersions();
+        versions.Add(new OcrResultVersions.Result("Первый", "WinOCR", 0), "", 0, 0);
+        versions.Add(new OcrResultVersions.Result("Второй", "Tesseract", 0), "Первый (правка)", 2, 3);
+        Assert(versions.HasAlternative, "OCR alternative version available");
+        var prev = versions.Switch("Второй", 0, 0);
+        Assert(prev.Text == "Первый (правка)" && prev.SelectionStart == 2, "Edited previous OCR text preserved");
+    }
+
+    static void TestPlacementAndZoom()
+    {
+        var fitted = PanelPlacement.Fit(new Point(1900, 1050), new Rectangle(0, 0, 1920, 1080), new Size(380, 460));
+        Assert(fitted.Right <= 1920 && fitted.Bottom <= 1080, "Panel fitted inside monitor working area");
+
+        var fitImg = ImageZoom.FitSize(new Size(2000, 1000), new Size(1000, 800));
+        Assert(fitImg == new Size(1000, 500), "Aspect-preserving FitSize");
+    }
+
+    static void TestUiFormsConstruction()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "ClipToolset-ui-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (var store = new HistoryStore(tempDir))
+            {
+                var clip = new ClipContent();
+                using (var bmp = new Bitmap(240, 160))
+                {
+                    using (var g = Graphics.FromImage(bmp)) g.Clear(Color.LightSteelBlue);
+                    clip.SetImage(bmp);
+                }
+                using (var editor = new MarkupEditor(clip.Png, store, null, null, null, true))
+                {
+                    var h = editor.Handle;
+                    Assert(h != IntPtr.Zero, "MarkupEditor handle created");
+                }
+                var values = new SettingsValues {
+                    RetentionDays = 30,
+                    PasswordTtlMinutes = 15,
+                    ThemeMode = "dark",
+                    SingleClickPaste = true,
+                    MaskPasswords = true,
+                    Shortcuts = new[] { "Alt+V", "PrintScreen" },
+                    TesseractPath = ""
+                };
+                using (var settings = new SettingsWindow(values, null, "Проверка уведомления", delegate { return null; }))
+                {
+                    var sh = settings.Handle;
+                    Assert(sh != IntPtr.Zero, "SettingsWindow handle created");
+                }
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, true); } catch { }
+        }
+    }
+}

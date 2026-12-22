@@ -41,7 +41,7 @@ New-Item -ItemType Directory -Force dist | Out-Null
 $target = Join-Path $PSScriptRoot "dist\ClipToolset.exe"
 
 $icons = Get-ChildItem -LiteralPath assets\icons -Filter *.svg | ForEach-Object { "/resource:$($_.FullName),icons.$($_.Name)" }
-$drawingReferences = @("/r:$framework\System.Xaml.dll") + (@('WindowsBase','PresentationCore') | ForEach-Object { "/r:$framework\WPF\$_.dll" })
+$drawingReferences = @("/r:$framework\System.Xaml.dll", "/r:$framework\System.IO.Compression.dll", "/r:$framework\System.IO.Compression.FileSystem.dll") + (@('WindowsBase','PresentationCore') | ForEach-Object { "/r:$framework\WPF\$_.dll" })
 $stage = Join-Path ([IO.Path]::GetTempPath()) ("ClipToolset-build-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $stage | Out-Null
 $outputName = Join-Path $stage 'ClipToolset.exe'

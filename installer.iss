@@ -13,10 +13,12 @@ AppSupportURL=https://github.com/psysht/ClipToolset/issues
 AppUpdatesURL=https://github.com/psysht/ClipToolset/releases
 VersionInfoVersion={#ClipToolsetVersion}
 VersionInfoProductName=ClipToolset
-DefaultDirName={localappdata}\Programs\ClipToolset
+DefaultDirName={autopf}\ClipToolset
 DefaultGroupName=ClipToolset
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog commandline
+UsePreviousPrivileges=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
@@ -35,8 +37,8 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; Flags: unchecked
-Name: "autostart"; Description: "Запускать ClipToolset при входе в Windows"; Check: HasOwnAutostart
-Name: "autostart"; Description: "Запускать ClipToolset при входе в Windows"; Flags: unchecked; Check: not HasOwnAutostart
+Name: "autostart"; Description: "Запускать ClipToolset при входе в Windows"; Check: (not IsAdminInstallMode) and HasOwnAutostart
+Name: "autostart"; Description: "Запускать ClipToolset при входе в Windows"; Flags: unchecked; Check: (not IsAdminInstallMode) and (not HasOwnAutostart)
 
 [Files]
 Source: "{#AppBinary}"; DestDir: "{app}"; DestName: "ClipToolset.exe"; Flags: ignoreversion
@@ -45,8 +47,12 @@ Source: "{#AppBinary}"; DestDir: "{app}"; DestName: "ClipToolset.exe"; Flags: ig
 Name: "{autoprograms}\ClipToolset"; Filename: "{app}\ClipToolset.exe"
 Name: "{autodesktop}\ClipToolset"; Filename: "{app}\ClipToolset.exe"; Tasks: desktopicon
 
+[UninstallDelete]
+Type: files; Name: "{app}\ClipToolset.install-mode"
+
 [Run]
 Filename: "{app}\ClipToolset.exe"; Description: "Запустить ClipToolset"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\ClipToolset.exe"; Flags: nowait runasoriginaluser; Check: CmdLineParamExists('/AUTORUN=1')
 
 [Code]
 const
@@ -73,12 +79,12 @@ begin
     RegDeleteValue(HKCU, RunKey, RunName);
 end;
 
-procedure StopRunningClipToolset();
+function StopRunningClipToolset(): Boolean;
 var
   QuitMsg: Longint;
   StepIndex: Integer;
-  ExitCode: Integer;
 begin
+  Result := True;
   if not CheckForMutexes(AppMutexName) then
     Exit;
 
@@ -93,33 +99,34 @@ begin
     Sleep(100);
   end;
 
-  { Fallback for older versions prior to v1.2.1 }
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ClipToolset.exe', '', SW_HIDE, ewWaitUntilTerminated, ExitCode);
-  for StepIndex := 1 to 15 do
-  begin
-    if not CheckForMutexes(AppMutexName) then
-      Break;
-    Sleep(100);
-  end;
+  Result := not CheckForMutexes(AppMutexName);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   NeedsRestart := False;
-  StopRunningClipToolset();
-  Result := '';
+  if StopRunningClipToolset() then
+    Result := ''
+  else
+    Result := 'Закройте ClipToolset и повторите установку.';
 end;
 
 function InitializeUninstall(): Boolean;
 begin
-  StopRunningClipToolset();
-  Result := True;
+  Result := StopRunningClipToolset();
+  if not Result then
+    MsgBox('Закройте ClipToolset и повторите удаление.', mbError, MB_OK);
 end;
 
 procedure CurStepChanged(Step: TSetupStep);
 begin
   if Step = ssPostInstall then
   begin
+    if not SaveStringToFile(ExpandConstant('{app}\ClipToolset.install-mode'),
+      IntToStr(Ord(IsAdminInstallMode)), False) then
+      RaiseException('Не удалось сохранить режим установки ClipToolset.');
+    if IsAdminInstallMode then
+      Exit;
     if WizardIsTaskSelected('autostart') then
     begin
       if not RegWriteStringValue(HKCU, RunKey, RunName, AppCommand()) then
@@ -131,23 +138,7 @@ begin
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
-var
-  DataDir: String;
 begin
-  if Step = usUninstall then
+  if (Step = usUninstall) and (not IsAdminInstallMode) then
     RemoveOwnAutostart();
-
-  if (Step = usPostUninstall) and (not UninstallSilent) then
-  begin
-    DataDir := ExpandConstant('{app}\data');
-    if DirExists(DataDir) then
-    begin
-      if MsgBox('Удалить также локальную историю буфера обмена и сохранённые шаблоны ClipToolset?',
-                mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
-      begin
-        DelTree(DataDir, True, True, True);
-        RemoveDir(ExpandConstant('{app}'));
-      end;
-    end;
-  end;
 end;

@@ -111,6 +111,9 @@ internal sealed class HistoryPanel : Form
 
     readonly System.Windows.Forms.Timer retentionTimer = new System.Windows.Forms.Timer { Interval = 60 * 60 * 1000 };
     readonly System.Windows.Forms.Timer ocrTimer = new System.Windows.Forms.Timer { Interval = 2000 };
+    readonly System.Windows.Forms.Timer updateTimer = new System.Windows.Forms.Timer { Interval = 60 * 60 * 1000 };
+    ReleaseInfo availableUpdate;
+    bool checkingUpdates;
     CancellationTokenSource countdown;
     readonly ToolStripMenuItem cancelTimer = new ToolStripMenuItem("Отменить таймер снимка") { Visible = false };
     bool choosingShortcut;
@@ -405,12 +408,16 @@ internal sealed class HistoryPanel : Form
             Editor.OpenOcrEditor(store, CopyEditedImage, StartCapture);
         });
         trayMenu.Items.Add("Настройки…", null, delegate { ShowSettings(); });
+        trayMenu.Items.Add("Проверить обновления…", null, delegate { ShowUpdates(null); });
         trayMenu.Items.Add("Как пользоваться ClipToolset…", null, delegate { ShowGuide(); });
         trayMenu.Items.Add("Очистить историю…", null, delegate { ConfirmClear(); });
         trayMenu.Items.Add("Выход", null, delegate { Application.ExitThread(); });
 
         tray = new NotifyIcon { Text = "ClipToolset", Icon = Icon, ContextMenuStrip = trayMenu, Visible = true };
         tray.DoubleClick += delegate { OpenPanel(IntPtr.Zero); };
+        tray.BalloonTipClicked += delegate { if (availableUpdate != null) ShowUpdates(availableUpdate); };
+        updateTimer.Tick += delegate { CheckUpdatesInBackground(); };
+        updateTimer.Start();
 
         UpdateDpiMetrics();
         ApplyThemeToPanel();
@@ -422,6 +429,7 @@ internal sealed class HistoryPanel : Form
         string captureError = RegisterShortcut(CaptureScreen, "Alt+S");
         BeginInvoke((MethodInvoker)delegate {
             if (store.Setting("start_hidden", "0") != "1") OpenPanel(IntPtr.Zero);
+            CheckUpdatesInBackground();
             if (historyError != null || captureError != null) ShowSettings((historyError + " " + captureError).Trim());
         });
         if (!listening) MessageBox.Show("Windows не разрешила отслеживать буфер обмена.", Text);
@@ -658,6 +666,7 @@ internal sealed class HistoryPanel : Form
                 ThemeMode = store.Setting("theme_mode", "system"),
                 QuickCopy = quickCopy,
                 BackgroundOcr = backgroundOcr,
+                AutoUpdateCheck = store.Setting("auto_update_check", "0") == "1",
                 RetentionDays = store.RetentionDays,
                 Shortcuts = (string[])shortcuts.Clone(),
                 TesseractPath = store.Setting("tesseract_path", "")
@@ -670,7 +679,8 @@ internal sealed class HistoryPanel : Form
             }
             catch (Exception ex) { startupError = "Настройка автозапуска недоступна. " + ex.Message; }
             using (var window = new SettingsWindow(values, startupError, notice,
-                delegate(SettingsValues next) { return ApplySettings(next, values.StartWithWindows); }))
+                delegate(SettingsValues next) { return ApplySettings(next, values.StartWithWindows); },
+                delegate { ShowUpdates(null); }))
             {
                 if (Visible) window.ShowDialog(this);
                 else { window.StartPosition = FormStartPosition.CenterScreen; window.ShowDialog(); }
@@ -724,6 +734,7 @@ internal sealed class HistoryPanel : Form
             quickCopy = values.QuickCopy;
             backgroundOcr = values.BackgroundOcr;
             ocrTimer.Enabled = backgroundOcr;
+            if (values.AutoUpdateCheck) CheckUpdatesInBackground();
 
             UiTheme.SetMode(values.ThemeMode);
             ApplyThemeToPanel();
@@ -739,6 +750,35 @@ internal sealed class HistoryPanel : Form
         try { Reload(); }
         catch (IOException ex) { Notify(ex.Message); }
         return null;
+    }
+
+    void ShowUpdates(ReleaseInfo release)
+    {
+        using (var dialog = new UpdateDialog(release))
+        {
+            if (Form.ActiveForm != null) dialog.ShowDialog(Form.ActiveForm);
+            else { dialog.StartPosition = FormStartPosition.CenterScreen; dialog.ShowDialog(); }
+        }
+    }
+
+    async void CheckUpdatesInBackground()
+    {
+        if (checkingUpdates || store.Setting("auto_update_check", "0") != "1") return;
+        long last;
+        long now = DateTime.UtcNow.Ticks;
+        if (long.TryParse(store.Setting("update_last_check", "0"), out last) && last <= now && now - last < TimeSpan.TicksPerDay) return;
+        checkingUpdates = true;
+        try
+        {
+            store.SetSetting("update_last_check", now.ToString());
+            var release = await AppUpdater.CheckLatestAsync(CancellationToken.None);
+            if (IsDisposed || !AppUpdater.IsNewer(release)) return;
+            availableUpdate = release;
+            tray.ShowBalloonTip(10000, "Доступна ClipToolset v" + release.DisplayVersion,
+                "Нажмите, чтобы посмотреть изменения и обновить программу.", ToolTipIcon.Info);
+        }
+        catch { }
+        finally { checkingUpdates = false; }
     }
 
     async void StartCapture(int delaySeconds, Form source = null)
@@ -1567,6 +1607,7 @@ internal sealed class HistoryPanel : Form
             migrationTimer.Dispose();
             ocrTimer.Dispose();
             retentionTimer.Dispose();
+            updateTimer.Dispose();
             heading.Dispose();
             cardTitleFont.Dispose();
             colorEmoji.Dispose();
@@ -2061,13 +2102,16 @@ internal sealed class HistoryPanel : Form
         using (var mutex = new Mutex(true, @"Local\ClipToolset.History", out first))
         {
             if (!first) { MessageBox.Show("ClipToolset уже работает в трее."); return; }
+            if (args != null && args.Length > 0 && args[0] == "--cleanup-update") AppUpdater.CleanupOldUpdateBinary();
             try
             {
-                using (var history = new HistoryStore(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data")))
+                using (var history = new HistoryStore(AppUpdater.PrepareDataDirectory(AppDomain.CurrentDomain.BaseDirectory,
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData))))
                 using (var panel = new HistoryPanel(history))
                     Application.Run();
             }
             catch (Exception ex) { MessageBox.Show(ex.Message, "ClipToolset"); }
         }
+        AppUpdater.LaunchPendingIfAny();
     }
 }

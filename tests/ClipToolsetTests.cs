@@ -27,6 +27,7 @@ internal static class ClipToolsetTests
             TestHistoryStoreFiltersAndMigration();
             TestOcrHelpers();
             TestPlacementAndZoom();
+            TestUpdaterMetadata();
             TestUiFormsConstruction();
             Console.WriteLine("ALL TESTS PASSED (" + passed + " assertions).");
             return 0;
@@ -42,6 +43,39 @@ internal static class ClipToolsetTests
     {
         if (!condition) throw new InvalidOperationException("Assertion failed: " + message);
         passed++;
+    }
+
+    static void TestUpdaterMetadata()
+    {
+        var release = AppUpdater.ParseReleaseJson("{\"tag_name\":\"v1.3.0\",\"body\":\"Changes\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"ClipToolset-Setup-v1.3.0.exe\",\"browser_download_url\":\"https://github.com/psysht/ClipToolset/releases/download/v1.3.0/setup.exe\",\"size\":123},{\"name\":\"SHA256SUMS.txt\"}]}");
+        Assert(AppUpdater.IsNewer(release, new Version(1, 2, 1, 0)), "new release detected");
+        Assert(release.FindInstallerAsset() != null && release.FindChecksumsAsset() != null, "release assets parsed");
+        Assert(release.FindPortableAsset() == null, "missing portable asset detected");
+        Assert(AppUpdater.IsTrustedDownloadUrl(release.FindInstallerAsset().DownloadUrl), "GitHub download trusted");
+        Assert(!AppUpdater.IsTrustedDownloadUrl("https://github.com.evil.example/psysht/ClipToolset/releases/download/x"), "untrusted download rejected");
+        var sums = AppUpdater.ParseSha256Sums(new string('a', 64) + "  ClipToolset-Setup-v1.3.0.exe\n");
+        Assert(sums.ContainsKey("ClipToolset-Setup-v1.3.0.exe"), "checksum parsed");
+        string dir = Path.Combine(Path.GetTempPath(), "ClipToolset-mode-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            string profile = Path.Combine(dir, "profile");
+            Assert(AppUpdater.DataDirectory(dir, profile) == Path.Combine(dir, "data"), "portable data stays alongside executable");
+            File.WriteAllText(Path.Combine(dir, "unins000.exe"), "");
+            File.WriteAllText(Path.Combine(dir, "unins000.dat"), "");
+            Assert(AppUpdater.DataDirectory(dir, profile) == Path.Combine(profile, "ClipToolset", "data"), "per-user installation uses profile data");
+            Directory.CreateDirectory(Path.Combine(dir, "data", "images"));
+            File.WriteAllText(Path.Combine(dir, "data", "history.sqlite"), "legacy history");
+            File.WriteAllText(Path.Combine(dir, "data", "images", "image.png"), "image");
+            string migrated = AppUpdater.PrepareDataDirectory(dir, profile);
+            Assert(File.ReadAllText(Path.Combine(migrated, "history.sqlite")) == "legacy history" && File.Exists(Path.Combine(migrated, "images", "image.png")), "legacy history and images copied");
+            File.WriteAllText(Path.Combine(migrated, "history.sqlite"), "new history");
+            AppUpdater.PrepareDataDirectory(dir, profile);
+            Assert(File.ReadAllText(Path.Combine(migrated, "history.sqlite")) == "new history" && File.Exists(Path.Combine(dir, "data", "history.sqlite")), "existing data preserved and original retained");
+            File.WriteAllText(Path.Combine(dir, "ClipToolset.install-mode"), "1");
+            Assert(AppUpdater.DataDirectory(dir, profile) == Path.Combine(profile, "ClipToolset", "data"), "all-users installation uses per-user data");
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     static void TestIconsAndThemes()

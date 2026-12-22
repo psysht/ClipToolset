@@ -176,6 +176,7 @@ internal sealed class HistoryStore : IDisposable
             SetSetting("password_ttl_minutes", Math.Max(0, values.PasswordTtlMinutes).ToString());
             SetSetting("capture_quick_copy", values.QuickCopy ? "1" : "0");
             SetSetting("background_ocr", values.BackgroundOcr ? "1" : "0");
+            SetSetting("auto_update_check", values.AutoUpdateCheck ? "1" : "0");
             SetSetting("tesseract_path", values.TesseractPath ?? "");
             SetSetting("history_shortcut", values.Shortcuts[0]);
             SetSetting("capture_shortcut", values.Shortcuts[1]);

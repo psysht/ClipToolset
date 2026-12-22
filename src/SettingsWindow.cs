@@ -5,7 +5,7 @@ using System.Windows.Forms;
 internal sealed class SettingsValues
 {
     internal bool StartHidden, StartWithWindows, AtCaret, SingleClickPaste, QuickCopy, BackgroundOcr;
-    internal bool MaskPasswords, IgnorePasswords;
+    internal bool MaskPasswords, IgnorePasswords, AutoUpdateCheck;
     internal int RetentionDays, PasswordTtlMinutes;
     internal string ThemeMode;
     internal string[] Shortcuts;
@@ -26,14 +26,14 @@ internal sealed class SettingsWindow : Form
     };
 
     readonly CheckBox startHidden, startWithWindows, atCaret, singleClickPaste, quickCopy, backgroundOcr;
-    readonly CheckBox maskPasswords, ignorePasswords;
+    readonly CheckBox maskPasswords, ignorePasswords, autoUpdateCheck;
     readonly ComboBox themeChoice, passwordTtlChoice;
     readonly NumericUpDown days;
     readonly ShortcutInputs history, capture;
     readonly Label status;
     readonly TextBox tesseractPath;
 
-    internal SettingsWindow(SettingsValues values, string startupError, string notice, Func<SettingsValues, string> save)
+    internal SettingsWindow(SettingsValues values, string startupError, string notice, Func<SettingsValues, string> save, Action checkUpdates = null)
     {
         UiTheme.Window(this);
         Text = "Настройки ClipToolset · " + Application.ProductVersion;
@@ -190,6 +190,15 @@ internal sealed class SettingsWindow : Form
         AddToSection(ocrGroup, models);
         AddSection(stack, ocrGroup);
 
+        var updateGroup = CreateSection("Обновления");
+        autoUpdateCheck = CreateCheck("Проверять обновления раз в сутки", values.AutoUpdateCheck);
+        AddToSection(updateGroup, autoUpdateCheck);
+        var updateButton = new Button { AutoSize = true, Text = "Проверить обновления…" };
+        UiTheme.SecondaryButton(updateButton);
+        updateButton.Click += delegate { if (checkUpdates != null) checkUpdates(); };
+        AddToSection(updateGroup, updateButton);
+        AddSection(stack, updateGroup);
+
         scroll.Controls.Add(stack);
 
         var footer = new Panel { Dock = DockStyle.Bottom, Height = 94, Padding = new Padding(16, 8, 16, 12), BackColor = UiTheme.Surface };
@@ -241,6 +250,7 @@ internal sealed class SettingsWindow : Form
                 PasswordTtlMinutes = selectedTtl,
                 QuickCopy = quickCopy.Checked,
                 BackgroundOcr = backgroundOcr.Checked,
+                AutoUpdateCheck = autoUpdateCheck.Checked,
                 RetentionDays = (int)days.Value,
                 ThemeMode = selectedTheme,
                 Shortcuts = new[] { history.Value, capture.Value },

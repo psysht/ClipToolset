@@ -441,6 +441,17 @@ internal static class ClipToolsetTests
                     var cancel = (Control)settings.CancelButton;
                     apply.Parent.PerformLayout();
                     Assert(apply.Top == cancel.Top && apply.Height == cancel.Height, "settings footer buttons aligned");
+                    var theme = (ComboBox)FindAccessible(settings, "Тема интерфейса");
+                    var ttl = (ComboBox)FindAccessible(settings, "Автоудаление паролей");
+                    theme.Parent.PerformLayout();
+                    ttl.Parent.PerformLayout();
+                    Assert(theme.Bottom <= theme.Parent.ClientSize.Height && ttl.Bottom <= ttl.Parent.ClientSize.Height,
+                        "settings dropdowns fit inside their rows");
+                    settings.ResetToDefaults();
+                    Assert(theme.SelectedIndex == 0 && ttl.SelectedIndex == 0,
+                        "reset restores default dropdown selections");
+                    var days = (NumericUpDown)FindAccessible(settings, "Срок хранения, дней");
+                    Assert(days.Value == 30, "reset restores default retention");
                 }
             }
         }
@@ -448,5 +459,16 @@ internal static class ClipToolsetTests
         {
             try { Directory.Delete(tempDir, true); } catch { }
         }
+    }
+
+    static Control FindAccessible(Control root, string name)
+    {
+        if (root.AccessibleName == name) return root;
+        foreach (Control child in root.Controls)
+        {
+            Control result = FindAccessible(child, name);
+            if (result != null) return result;
+        }
+        return null;
     }
 }

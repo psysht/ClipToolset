@@ -219,10 +219,14 @@ internal sealed class SettingsWindow : Form
         };
         var cancel = new Button { Width = 112, Text = "Отмена", DialogResult = DialogResult.Cancel, Margin = Padding.Empty };
         var apply = new Button { Width = 124, Text = "Сохранить", Margin = new Padding(0, 0, 8, 0) };
+        var defaults = new Button { Width = 170, Text = "По умолчанию", Margin = new Padding(0, 0, 8, 0) };
         UiTheme.ActionButton(apply);
         UiTheme.SecondaryButton(cancel);
+        UiTheme.SecondaryButton(defaults);
         buttonBar.Controls.Add(cancel);
         buttonBar.Controls.Add(apply);
+        buttonBar.Controls.Add(defaults);
+        defaults.Click += delegate { ResetToDefaults(); };
         footer.Controls.Add(buttonBar);
         footer.Controls.Add(status);
 
@@ -266,6 +270,27 @@ internal sealed class SettingsWindow : Form
         };
     }
 
+    internal void ResetToDefaults()
+    {
+        themeChoice.SelectedIndex = 0;
+        if (startWithWindows.Enabled) startWithWindows.Checked = false;
+        startHidden.Checked = false;
+        singleClickPaste.Checked = true;
+        atCaret.Checked = false;
+        days.Value = 30;
+        ignorePasswords.Checked = false;
+        maskPasswords.Checked = true;
+        passwordTtlChoice.SelectedIndex = 0;
+        quickCopy.Checked = false;
+        backgroundOcr.Checked = false;
+        autoUpdateCheck.Checked = false;
+        tesseractPath.Text = "";
+        history.Set("Alt", "V");
+        capture.Set("Alt", "S");
+        status.ForeColor = UiTheme.Accent;
+        status.Text = "Значения восстановлены. При сохранении записи старше 30 дней будут удалены (кроме избранного).";
+    }
+
     static Panel CreateSection(string title)
     {
         var card = new Panel {
@@ -304,7 +329,7 @@ internal sealed class SettingsWindow : Form
     static TableLayoutPanel CreateRowPanel()
     {
         var row = new TableLayoutPanel {
-            Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, Margin = new Padding(2, 2, 2, 4)
+            Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, MinimumSize = new Size(0, 36), Margin = new Padding(2, 2, 2, 4)
         };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 175f));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -323,6 +348,12 @@ internal sealed class SettingsWindow : Form
     {
         readonly ComboBox modifier, key;
         internal string Value { get { return HistoryShortcut.Format(modifier.Text, key.Text); } }
+
+        internal void Set(string modifierValue, string keyValue)
+        {
+            modifier.SelectedItem = modifierValue;
+            key.SelectedItem = keyValue;
+        }
 
         internal ShortcutInputs(TableLayoutPanel grid, int row, string action, string value, string defaultMod, string defaultKey)
         {

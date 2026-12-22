@@ -52,13 +52,26 @@ Type: files; Name: "{app}\ClipToolset.install-mode"
 
 [Run]
 Filename: "{app}\ClipToolset.exe"; Description: "Запустить ClipToolset"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\ClipToolset.exe"; Flags: nowait runasoriginaluser; Check: CmdLineParamExists('/AUTORUN=1')
+Filename: "{app}\ClipToolset.exe"; Flags: nowait runasoriginaluser; Check: HasAutoRunParameter
 
 [Code]
 const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   RunName = 'ClipToolset';
   AppMutexName = 'Local\ClipToolset.History';
+
+function HasAutoRunParameter(): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/AUTORUN=1') = 0 then
+    begin
+      Result := True;
+      Exit;
+    end;
+end;
 
 function AppCommand(): String;
 begin

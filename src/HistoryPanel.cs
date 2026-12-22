@@ -422,7 +422,11 @@ internal sealed class HistoryPanel : Form
         UpdateDpiMetrics();
         ApplyThemeToPanel();
 
-        retentionTimer.Tick += delegate { ExpireInTray(); };
+        retentionTimer.Tick += delegate {
+            ExpireInTray();
+            if (!Visible && !capturing && !choosingShortcut && !modalDialogActive && !indexingOcr)
+                store.CheckScheduledCompaction();
+        };
         retentionTimer.Start();
         listening = AddClipboardFormatListener(Handle);
         string historyError = RegisterShortcut(History, "Alt+V");

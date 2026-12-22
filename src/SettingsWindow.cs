@@ -217,7 +217,7 @@ internal sealed class SettingsWindow : Form
         var buttonBar = new FlowLayoutPanel {
             Dock = DockStyle.Bottom, Height = 34, FlowDirection = FlowDirection.RightToLeft, WrapContents = false
         };
-        var cancel = new Button { Width = 112, Text = "Отмена", DialogResult = DialogResult.Cancel };
+        var cancel = new Button { Width = 112, Text = "Отмена", DialogResult = DialogResult.Cancel, Margin = Padding.Empty };
         var apply = new Button { Width = 124, Text = "Сохранить", Margin = new Padding(0, 0, 8, 0) };
         UiTheme.ActionButton(apply);
         UiTheme.SecondaryButton(cancel);

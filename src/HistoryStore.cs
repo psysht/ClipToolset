@@ -415,6 +415,37 @@ internal sealed class HistoryStore : IDisposable
         catch { }
     }
 
+    internal bool CompactIfNeeded()
+    {
+        try
+        {
+            long freePages, totalPages, pageSize;
+            if (!long.TryParse((string)Query("PRAGMA freelist_count")[0][0], out freePages) ||
+                !long.TryParse((string)Query("PRAGMA page_count")[0][0], out totalPages) ||
+                !long.TryParse((string)Query("PRAGMA page_size")[0][0], out pageSize)) return false;
+            // Avoid rewriting small databases or reclaiming a negligible amount of space.
+            if (freePages * pageSize < 1024 * 1024 || freePages < (totalPages + 3) / 4) return false;
+            Query("PRAGMA wal_checkpoint(TRUNCATE)");
+            Query("VACUUM");
+            Query("PRAGMA wal_checkpoint(TRUNCATE)");
+            return true;
+        }
+        catch { return false; }
+    }
+
+    internal void CheckScheduledCompaction()
+    {
+        try
+        {
+            long now = DateTime.UtcNow.Ticks, last;
+            if (long.TryParse(Setting("compact_last_check", "0"), out last) &&
+                last > 0 && last <= now && now - last < TimeSpan.TicksPerDay) return;
+            SetSetting("compact_last_check", now.ToString());
+            CompactIfNeeded();
+        }
+        catch { }
+    }
+
     public void SaveFavorite(HistoryEntry original, string content, string title)
     {
         if (original != null && original.Content == content)

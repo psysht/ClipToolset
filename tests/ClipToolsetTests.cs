@@ -25,6 +25,7 @@ internal static class ClipToolsetTests
             TestEmojiCatalog();
             TestMarkupToolsAndHandles();
             TestHistoryStoreFiltersAndMigration();
+            TestAutomaticCompaction();
             TestOcrHelpers();
             TestPlacementAndZoom();
             TestUpdaterMetadata();
@@ -312,6 +313,37 @@ internal static class ClipToolsetTests
         }
     }
 
+    static void TestAutomaticCompaction()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "ClipToolset-compact-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (var store = new HistoryStore(dir))
+            {
+                Assert(!store.CompactIfNeeded(), "small database is not compacted");
+                store.SaveFavorite(null, "Keep this", "Favorite");
+                store.Remember(new ClipContent { Text = new string('x', 2 * 1024 * 1024) });
+                var entry = store.Recent(false, null, false, 10).Find(item => !item.Pinned);
+                Assert(entry != null, "large history entry saved");
+                store.Remove(entry.Id);
+                store.SetSetting("compact_last_check", DateTime.UtcNow.Ticks.ToString());
+                store.CheckScheduledCompaction();
+                Assert(store.CompactIfNeeded(), "daily schedule skips a recent check");
+                store.Remember(new ClipContent { Text = new string('y', 2 * 1024 * 1024) });
+                entry = store.Recent(false, null, false, 10).Find(item => !item.Pinned);
+                store.Remove(entry.Id);
+                store.SetSetting("compact_last_check", DateTime.UtcNow.AddDays(-2).Ticks.ToString());
+                store.CheckScheduledCompaction();
+                Assert(store.Recent(false, null, true, 10).Count == 1, "favorite survives compaction");
+                Assert(!store.CompactIfNeeded(), "scheduled compaction reclaimed unused pages");
+                long lastCheck;
+                Assert(long.TryParse(store.Setting("compact_last_check", "0"), out lastCheck) &&
+                    lastCheck > DateTime.UtcNow.AddMinutes(-1).Ticks, "scheduled check time is saved");
+            }
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
     static void TestOcrHelpers()
     {
         int corrected;
@@ -405,6 +437,10 @@ internal static class ClipToolsetTests
                 {
                     var sh = settings.Handle;
                     Assert(sh != IntPtr.Zero, "SettingsWindow handle created");
+                    var apply = (Control)settings.AcceptButton;
+                    var cancel = (Control)settings.CancelButton;
+                    apply.Parent.PerformLayout();
+                    Assert(apply.Top == cancel.Top && apply.Height == cancel.Height, "settings footer buttons aligned");
                 }
             }
         }

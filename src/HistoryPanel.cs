@@ -107,6 +107,7 @@ internal sealed class HistoryPanel : Form
     bool singleClickPaste, maskPasswords, ignorePasswords, pinnedWindow;
     bool modalDialogActive;
     bool indexingOcr;
+    bool cleanupStarted;
     string activeToast;
 
     readonly System.Windows.Forms.Timer retentionTimer = new System.Windows.Forms.Timer { Interval = 60 * 60 * 1000 };
@@ -694,7 +695,7 @@ internal sealed class HistoryPanel : Form
         {
             choosingShortcut = false;
             modalDialogActive = false;
-            if (Visible) { Activate(); search.Focus(); }
+            if (!IsDisposed && !Disposing && Visible) { Activate(); search.Focus(); }
         }
     }
 
@@ -1597,8 +1598,9 @@ internal sealed class HistoryPanel : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && !cleanupStarted)
         {
+            cleanupStarted = true;
             SystemEvents.UserPreferenceChanged -= themePreferenceHandler;
             if (countdown != null) countdown.Cancel();
             if (previewPopup != null) previewPopup.Dispose();

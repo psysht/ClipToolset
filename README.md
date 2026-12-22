@@ -63,6 +63,6 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -Portable
 
 ### Выпуск нового релиза на GitHub
 Установщик собирается через GitHub Actions. Пайплайн [`.github/workflows/release.yml`](.github/workflows/release.yml) запускает тесты, компилирует установщик через Inno Setup, формирует портативный ZIP и публикует GitHub Release:
-1. Увеличьте `AssemblyVersion` и `AssemblyFileVersion` в `src/AssemblyInfo.cs` (например, до `1.2.3.0`) и отправьте коммит в ветку `main` — релиз `v1.2.3` создастся автоматически; **или**
-2. Отправьте тег `git tag v1.2.3 && git push --tags`; **или**
+1. Добавьте краткий список изменений в [CHANGELOG.md](CHANGELOG.md) под заголовком `## [X.Y.Z]`, увеличьте `AssemblyVersion` и `AssemblyFileVersion` в `src/AssemblyInfo.cs` и отправьте коммит в ветку `main` — релиз создастся автоматически; **или**
+2. При наличии записи в `CHANGELOG.md` отправьте тег, например `git tag v1.2.4 && git push --tags`; **или**
 3. Запустите workflow **Build & Auto-Release** вручную во вкладке Actions на GitHub.

@@ -145,7 +145,17 @@ jobs:
 
           if (-not $exists) {
               Write-Host "Creating new GitHub Release $tag..."
+              $changelog = Get-Content -LiteralPath 'CHANGELOG.md' -Raw -Encoding UTF8
+              $pattern = '(?ms)^## \[' + [regex]::Escape($ver) + '\][^\r\n]*\r?\n(.*?)(?=^## \[|\z)'
+              $match = [regex]::Match($changelog, $pattern)
+              if (-not $match.Success -or -not $match.Groups[1].Value.Trim()) {
+                  throw "Добавьте список изменений для версии $ver в CHANGELOG.md."
+              }
               $notes = @(
+                  "### Что нового",
+                  "",
+                  $match.Groups[1].Value.Trim(),
+                  "",
                   "### Установка и запуск ClipToolset v$ver",
                   "",
                   "- **Установщик для Windows 10/11 (x64):** ``ClipToolset-Setup-v$ver.exe`` (для текущего пользователя или для всех пользователей; установка и обновление для всех требуют прав администратора). Данные хранятся отдельно в профиле каждого пользователя.",

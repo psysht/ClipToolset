@@ -105,9 +105,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
           Copy-Item -LiteralPath 'dist\ClipToolset-Setup.exe' -Destination "$outDir\ClipToolset-Setup-v$ver.exe" -Force
-          Copy-Item -LiteralPath 'dist\ClipToolset-Setup.exe' -Destination "$outDir\ClipToolset-Setup.exe" -Force
           Copy-Item -LiteralPath 'dist\ClipToolset-Portable.zip' -Destination "$outDir\ClipToolset-Portable-v$ver-x64.zip" -Force
-          Copy-Item -LiteralPath 'dist\ClipToolset-Portable.zip' -Destination "$outDir\ClipToolset-Portable-x64.zip" -Force
 
           Push-Location $outDir
           try {
@@ -166,5 +164,17 @@ jobs:
               & gh release upload $tag @assetFiles --clobber
               if ($LASTEXITCODE -ne 0) { throw "gh release upload failed with code $LASTEXITCODE" }
           } else {
+              $existingAssets = (& gh release view $tag --json assets --jq '.assets[].name') -split "`r?`n"
+              $cleaned = $false
+              foreach ($legacy in 'ClipToolset-Setup.exe', 'ClipToolset-Portable-x64.zip') {
+                  if ($existingAssets -contains $legacy) {
+                      Write-Host "Removing duplicate unversioned asset $legacy from $tag..."
+                      & gh release delete-asset $tag $legacy --yes
+                      $cleaned = $true
+                  }
+              }
+              if ($cleaned) {
+                  & gh release upload $tag 'release-assets\SHA256SUMS.txt' --clobber
+              }
               Write-Host "Release $tag already exists. Bump AssemblyFileVersion in src/AssemblyInfo.cs or push a new v* tag to publish a new release."
           }

@@ -4,10 +4,10 @@
 
 ## Скачать
 
-Актуальные сборки автоматически публикуются в разделе **[GitHub Releases](https://github.com/psysht/ClipToolset/releases/latest)**:
+Готовые сборки автоматически публикуются на странице **[последнего релиза в GitHub Releases](https://github.com/psysht/ClipToolset/releases/latest)**:
 
-- **[Скачать установщик `ClipToolset-Setup.exe`](https://github.com/psysht/ClipToolset/releases/latest/download/ClipToolset-Setup.exe)** — устанавливается в профиль пользователя (`%LOCALAPPDATA%\Programs\ClipToolset`) без запроса прав администратора, создаёт ярлык в меню «Пуск», поддерживает автозапуск и автоматическое обновление поверх запущенной версии.
-- **[Скачать портативную версию `ClipToolset-Portable-x64.zip`](https://github.com/psysht/ClipToolset/releases/latest/download/ClipToolset-Portable-x64.zip)** — работает из любой папки, хранит базу и снимки локально в подпапке `data/`.
+- **Установщик (`ClipToolset-Setup-vX.Y.Z.exe`)** — устанавливается в профиль пользователя (`%LOCALAPPDATA%\Programs\ClipToolset`) без запроса прав администратора, создаёт ярлык в меню «Пуск», поддерживает автозапуск и автоматическое обновление поверх запущенной версии.
+- **Портативная версия (`ClipToolset-Portable-vX.Y.Z-x64.zip`)** — работает из любой папки, хранит базу и снимки локально в подпапке `data/`.
 
 ## Основные возможности
 

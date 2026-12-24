@@ -169,6 +169,7 @@ internal sealed class HistoryPanel : Form
             int index = i;
             var tab = new ToolStripButton(tabNames[i], null) {
                 DisplayStyle = ToolStripItemDisplayStyle.Image,
+                ImageScaling = ToolStripItemImageScaling.None,
                 AutoSize = false,
                 AccessibleName = tabNames[i],
                 ToolTipText = tabNames[i] + " (Ctrl+Tab)",
@@ -181,7 +182,7 @@ internal sealed class HistoryPanel : Form
         }
 
         closeToolbarButton = new ToolStripButton("Закрыть панель", null) {
-            DisplayStyle = ToolStripItemDisplayStyle.Image, AutoSize = false,
+            DisplayStyle = ToolStripItemDisplayStyle.Image, ImageScaling = ToolStripItemImageScaling.None, AutoSize = false,
             AccessibleName = "Закрыть панель", ToolTipText = "Закрыть панель (Esc)",
             Overflow = ToolStripItemOverflow.Never, Alignment = ToolStripItemAlignment.Right
         };
@@ -190,7 +191,7 @@ internal sealed class HistoryPanel : Form
         navigation.Items.Add(closeToolbarButton);
 
         settingsToolbarButton = new ToolStripButton("Настройки", null) {
-            DisplayStyle = ToolStripItemDisplayStyle.Image, AutoSize = false,
+            DisplayStyle = ToolStripItemDisplayStyle.Image, ImageScaling = ToolStripItemImageScaling.None, AutoSize = false,
             AccessibleName = "Настройки", ToolTipText = "Настройки ClipToolset",
             Overflow = ToolStripItemOverflow.Never, Alignment = ToolStripItemAlignment.Right
         };
@@ -198,7 +199,7 @@ internal sealed class HistoryPanel : Form
         navigation.Items.Add(settingsToolbarButton);
 
         pinButton = new ToolStripButton("Закрепить панель", null) {
-            DisplayStyle = ToolStripItemDisplayStyle.Image, AutoSize = false,
+            DisplayStyle = ToolStripItemDisplayStyle.Image, ImageScaling = ToolStripItemImageScaling.None, AutoSize = false,
             CheckOnClick = true, Checked = false,
             AccessibleName = "Закрепить панель поверх окон",
             ToolTipText = "Удерживать панель открытой поверх других окон",
@@ -215,6 +216,7 @@ internal sealed class HistoryPanel : Form
         captureToolbarButton.AccessibleName = captureToolbarButton.Text;
         captureToolbarButton.ToolTipText = captureToolbarButton.Text + ". " + captureToolbarButton.ToolTipText;
         captureToolbarButton.DisplayStyle = ToolStripItemDisplayStyle.Image;
+        captureToolbarButton.ImageScaling = ToolStripItemImageScaling.None;
         captureToolbarButton.AutoSize = false;
         captureToolbarButton.DropDown.Font = UiTheme.Body;
         captureToolbarButton.Alignment = ToolStripItemAlignment.Right;
@@ -583,8 +585,8 @@ internal sealed class HistoryPanel : Form
             return;
         }
         hint.Text = singleClickPaste
-            ? "Щелчок или Enter — вставить · Пробел — превью · Ctrl+1..9"
-            : "Щелчок — копировать · Двойной или Enter — вставить · Пробел — превью";
+            ? "Щелчок/Enter — вставить · Пробел — просмотр\nCtrl+1…9 — вставить по номеру"
+            : "Щелчок — копировать · Двойной щелчок/Enter — вставить\nCtrl+1…9 — вставить по номеру · Пробел — просмотр";
     }
 
     void ExpireInTray()

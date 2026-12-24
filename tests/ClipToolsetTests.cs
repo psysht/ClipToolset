@@ -29,6 +29,7 @@ internal static class ClipToolsetTests
             TestOcrHelpers();
             TestPlacementAndZoom();
             TestUpdaterMetadata();
+            TestPortableUpdateFiles();
             TestUiFormsConstruction();
             Console.WriteLine("ALL TESTS PASSED (" + passed + " assertions).");
             return 0;
@@ -77,6 +78,63 @@ internal static class ClipToolsetTests
             Assert(AppUpdater.DataDirectory(dir, profile) == Path.Combine(profile, "ClipToolset", "data"), "all-users installation uses per-user data");
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    static void TestPortableUpdateFiles()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ClipToolset-portable-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string app = Path.Combine(root, "app"), extracted = Path.Combine(root, "package");
+            Directory.CreateDirectory(app);
+            Directory.CreateDirectory(extracted);
+            Directory.CreateDirectory(Path.Combine(app, "data"));
+            string exe = Path.Combine(app, "ClipToolset.exe");
+            File.WriteAllText(exe, "old executable");
+            File.WriteAllText(Path.Combine(app, "README.md"), "user readme");
+            File.WriteAllText(Path.Combine(app, "LICENSE.txt"), "old license");
+            File.WriteAllText(Path.Combine(app, "data", "history.sqlite"), "history");
+            File.WriteAllBytes(Path.Combine(extracted, "ClipToolset.exe"), new byte[50000]);
+            File.WriteAllText(Path.Combine(extracted, "README.md"), "new readme");
+            bool missingRejected = false;
+            try { AppUpdater.ApplyPortableFiles(extracted, exe); }
+            catch (InvalidDataException) { missingRejected = true; }
+            Assert(missingRejected && File.ReadAllText(exe) == "old executable" &&
+                File.ReadAllText(Path.Combine(app, "README.md")) == "user readme", "missing document leaves portable files unchanged");
+            File.WriteAllText(Path.Combine(extracted, "LICENSE.txt"), "new license");
+            string failedApp = Path.Combine(root, "failed-app");
+            Directory.CreateDirectory(failedApp);
+            string failedExe = Path.Combine(failedApp, "ClipToolset.exe");
+            string lockedLicense = Path.Combine(failedApp, "LICENSE.txt");
+            File.WriteAllText(failedExe, "original executable");
+            File.WriteAllText(Path.Combine(failedApp, "README.md"), "original readme");
+            File.WriteAllText(lockedLicense, "original license");
+            File.SetAttributes(lockedLicense, FileAttributes.ReadOnly);
+            bool updateFailed = false;
+            try { AppUpdater.ApplyPortableFiles(extracted, failedExe); }
+            catch (Exception ex) { if (ex is IOException || ex is UnauthorizedAccessException) updateFailed = true; else throw; }
+            finally { File.SetAttributes(lockedLicense, FileAttributes.Normal); }
+            Assert(updateFailed && File.ReadAllText(failedExe) == "original executable" &&
+                File.ReadAllText(Path.Combine(failedApp, "README.md")) == "original readme" &&
+                File.ReadAllText(lockedLicense) == "original license", "failed document update restores original files");
+            AppUpdater.ApplyPortableFiles(extracted, exe);
+            Assert(new FileInfo(exe).Length == 50000 && File.ReadAllText(Path.Combine(app, "ClipToolset-update.exe")) == "old executable", "portable executable replaced with backup");
+            Assert(File.ReadAllText(Path.Combine(app, "README.md")) == "new readme" &&
+                File.ReadAllText(Path.Combine(app, "LICENSE.txt")) == "new license", "portable documents updated");
+            string[] readmeBackups = Directory.GetFiles(app, "README.md.backup-*");
+            string[] licenseBackups = Directory.GetFiles(app, "LICENSE.txt.backup-*");
+            Assert(readmeBackups.Length == 1 && File.ReadAllText(readmeBackups[0]) == "user readme" &&
+                licenseBackups.Length == 1 && File.ReadAllText(licenseBackups[0]) == "old license", "portable document backups preserve originals");
+            Assert(File.ReadAllText(Path.Combine(app, "data", "history.sqlite")) == "history", "portable data remains unchanged");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                foreach (string file in Directory.GetFiles(root, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
+                Directory.Delete(root, true);
+            }
+        }
     }
 
     static void TestIconsAndThemes()
@@ -437,6 +495,9 @@ internal static class ClipToolsetTests
                 {
                     var sh = settings.Handle;
                     Assert(sh != IntPtr.Zero, "SettingsWindow handle created");
+                    var versionLabel = FindAccessible(settings, "Текущая версия");
+                    Assert(versionLabel != null && versionLabel.Text.Contains(AppUpdater.FormatShortVersion(AppUpdater.CurrentVersion())),
+                        "settings show current version");
                     var apply = (Control)settings.AcceptButton;
                     var cancel = (Control)settings.CancelButton;
                     apply.Parent.PerformLayout();

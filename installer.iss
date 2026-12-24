@@ -42,6 +42,7 @@ Name: "autostart"; Description: "Запускать ClipToolset при вход�
 
 [Files]
 Source: "{#AppBinary}"; DestDir: "{app}"; DestName: "ClipToolset.exe"; Flags: ignoreversion
+Source: "LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\ClipToolset"; Filename: "{app}\ClipToolset.exe"

@@ -88,7 +88,8 @@ internal sealed class SettingsWindow : Form
         AddToSection(historyGroup, retentionRow);
         AddToSection(historyGroup, new Label {
             AutoSize = true, ForeColor = UiTheme.Muted, Font = UiTheme.Small,
-            Text = "Отсчитывается от последнего копирования или вставки. Избранное не удаляется.",
+            Text = "Срок отсчитывается от последнего копирования или вставки.\nПри сокращении срока просроченные записи удаляются; избранное сохраняется.",
+            MaximumSize = new Size(490, 0),
             Margin = new Padding(3, 2, 3, 2)
         });
         AddSection(stack, historyGroup);
@@ -191,6 +192,11 @@ internal sealed class SettingsWindow : Form
         AddSection(stack, ocrGroup);
 
         var updateGroup = CreateSection("Обновления");
+        AddToSection(updateGroup, new Label {
+            AutoSize = true, Text = "Текущая версия: v" + AppUpdater.FormatShortVersion(AppUpdater.CurrentVersion()),
+            AccessibleName = "Текущая версия", ForeColor = UiTheme.Muted, Font = UiTheme.Small,
+            Margin = new Padding(3, 2, 3, 5)
+        });
         autoUpdateCheck = CreateCheck("Проверять обновления раз в сутки", values.AutoUpdateCheck);
         AddToSection(updateGroup, autoUpdateCheck);
         var updateButton = new Button { AutoSize = true, Text = "Проверить обновления…" };
@@ -210,7 +216,7 @@ internal sealed class SettingsWindow : Form
             Dock = DockStyle.Top, Height = 38, AutoEllipsis = true,
             Text = string.Join(Environment.NewLine, new[] {
                 notice,
-                startupError ?? "Сокращение срока хранения удалит просроченные записи (кроме избранного)."
+                startupError
             }).Trim(),
             ForeColor = string.IsNullOrEmpty(notice) ? UiTheme.Muted : UiTheme.Accent
         };

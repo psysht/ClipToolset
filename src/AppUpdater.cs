@@ -374,30 +374,92 @@ internal static class AppUpdater
     {
         string extractDir = Path.Combine(stageDir, "extracted");
         ZipFile.ExtractToDirectory(zipPath, extractDir);
+        string currentExe = Path.GetFullPath(Application.ExecutablePath);
+        ApplyPortableFiles(extractDir, currentExe);
+        PendingExecutable = currentExe;
+        PendingArguments = "--cleanup-update";
+    }
+
+    internal static void ApplyPortableFiles(string extractDir, string currentExe)
+    {
         string extractedExe = Path.Combine(extractDir, "ClipToolset.exe");
         if (!File.Exists(extractedExe) || new FileInfo(extractedExe).Length < 40960)
             throw new InvalidDataException("В скачанном архиве не найден корректный ClipToolset.exe.");
 
-        string currentExe = Path.GetFullPath(Application.ExecutablePath);
+        currentExe = Path.GetFullPath(currentExe);
         string appDir = Path.GetDirectoryName(currentExe);
         string backupExe = Path.Combine(appDir, "ClipToolset-update.exe");
+        string[] names = { "README.md", "LICENSE.txt" };
+        string[] backups = new string[names.Length];
+        bool[] attempted = new bool[names.Length];
+        bool movedExe = false;
+        bool installedExe = false;
+        bool stagedExeCreated = false;
+        string stagedExe = currentExe + ".new-" + Guid.NewGuid().ToString("N");
 
         if (File.Exists(backupExe))
             throw new IOException("Файл ClipToolset-update.exe уже существует. Удалите или переместите его перед обновлением.");
-        File.Move(currentExe, backupExe);
+        foreach (string name in names)
+            if (!File.Exists(Path.Combine(extractDir, name)))
+                throw new InvalidDataException("В архиве обновления отсутствует " + name + ".");
+
         try
         {
-            File.Copy(extractedExe, currentExe, true);
+            for (int i = 0; i < names.Length; i++)
+            {
+                string destination = Path.Combine(appDir, names[i]);
+                if (Directory.Exists(destination)) throw new IOException("Путь занят папкой: " + destination);
+                if (File.Exists(destination))
+                {
+                    backups[i] = destination + ".backup-" + Guid.NewGuid().ToString("N");
+                    File.Copy(destination, backups[i]);
+                }
+            }
+            File.Copy(extractedExe, stagedExe);
+            stagedExeCreated = true;
+            File.Move(currentExe, backupExe);
+            movedExe = true;
+            File.Move(stagedExe, currentExe);
+            stagedExeCreated = false;
+            installedExe = true;
+            for (int i = 0; i < names.Length; i++)
+            {
+                attempted[i] = true;
+                File.Copy(Path.Combine(extractDir, names[i]), Path.Combine(appDir, names[i]), true);
+            }
         }
-        catch
+        catch (Exception ex)
         {
-            if (!File.Exists(currentExe) && File.Exists(backupExe))
-                try { File.Move(backupExe, currentExe); } catch { }
+            bool rollbackFailed = false;
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (!attempted[i]) continue;
+                string destination = Path.Combine(appDir, names[i]);
+                try
+                {
+                    if (backups[i] != null) File.Copy(backups[i], destination, true);
+                    else if (File.Exists(destination)) File.Delete(destination);
+                }
+                catch { rollbackFailed = true; }
+            }
+            if (movedExe && File.Exists(backupExe))
+            {
+                try
+                {
+                    if (installedExe && File.Exists(currentExe)) File.Delete(currentExe);
+                    if (!File.Exists(currentExe)) File.Move(backupExe, currentExe);
+                    else rollbackFailed = true;
+                }
+                catch { rollbackFailed = true; }
+            }
+            if (rollbackFailed)
+                throw new IOException("Не удалось полностью восстановить файлы после ошибки обновления. Резервные копии сохранены рядом с программой. " + ex.Message, ex);
             throw;
         }
-
-        PendingExecutable = currentExe;
-        PendingArguments = "--cleanup-update";
+        finally
+        {
+            if (stagedExeCreated) try { File.Delete(stagedExe); } catch { }
+        }
     }
 
     internal static ReleaseInfo ParseReleaseJson(string json)

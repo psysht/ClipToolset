@@ -69,6 +69,7 @@ try {
         if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'README.md')) {
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Destination (Join-Path $portableStage 'README.md') -Force
         }
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE.txt') -Destination (Join-Path $portableStage 'LICENSE.txt')
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [System.IO.Compression.ZipFile]::CreateFromDirectory($portableStage, $portableZip)
     }

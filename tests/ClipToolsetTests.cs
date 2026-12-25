@@ -12,6 +12,7 @@ internal static class ClipToolsetTests
     [DllImport("winsqlite3.dll")] static extern int sqlite3_bind_blob(IntPtr stmt, int index, byte[] value, int bytes, IntPtr destructor);
     [DllImport("winsqlite3.dll")] static extern int sqlite3_step(IntPtr stmt);
     [DllImport("winsqlite3.dll")] static extern int sqlite3_finalize(IntPtr stmt);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
 
     static int passed;
 
@@ -534,6 +535,15 @@ internal static class ClipToolsetTests
                     settings.ResetToDefaults();
                     Assert(theme.SelectedIndex == 0 && ttl.SelectedIndex == 0,
                         "reset restores default dropdown selections");
+                    var shortcut = (ComboBox)FindAccessible(settings, "Открыть историю, модификаторы");
+                    var key = (ComboBox)FindAccessible(settings, "Открыть историю, клавиша");
+                    Assert(shortcut != null && key != null, "shortcut settings are present");
+                    var modifierHandle = shortcut.Handle;
+                    var keyHandle = key.Handle;
+                    string modifierBefore = shortcut.Text, keyBefore = key.Text;
+                    SendMessage(modifierHandle, 0x020A, new IntPtr(120 << 16), IntPtr.Zero);
+                    SendMessage(keyHandle, 0x020A, new IntPtr(120 << 16), IntPtr.Zero);
+                    Assert(shortcut.Text == modifierBefore && key.Text == keyBefore, "mouse wheel does not change closed shortcut lists");
                     var days = (NumericUpDown)FindAccessible(settings, "Срок хранения, дней");
                     Assert(days.Value == 30, "reset restores default retention");
                 }

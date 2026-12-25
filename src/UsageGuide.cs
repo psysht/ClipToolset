@@ -1,9 +1,18 @@
 ﻿using System;
 using System.Drawing;
+using System.Diagnostics;
 using System.Windows.Forms;
 
 internal static class UsageGuide
 {
+    internal const string IllustratedGuideUrl = "https://github.com/psysht/ClipToolset/blob/main/docs/USER_GUIDE.md";
+
+    internal static void OpenIllustrated(IWin32Window owner)
+    {
+        try { Process.Start(new ProcessStartInfo { FileName = IllustratedGuideUrl, UseShellExecute = true }); }
+        catch (Exception ex) { MessageBox.Show(owner, "Не удалось открыть руководство: " + ex.Message, "ClipToolset"); }
+    }
+
     internal static void Show(IWin32Window owner, string historyKey, string captureKey)
     {
         string text = "История и избранное\r\n" +
@@ -52,9 +61,13 @@ internal static class UsageGuide
         {
             var footer = new Panel { Dock = DockStyle.Bottom, Height = 42, Padding = new Padding(0, 10, 0, 0) };
             var close = new Button { Dock = DockStyle.Right, Width = 120, Text = "Закрыть", DialogResult = DialogResult.OK };
+            var illustrated = new Button { Dock = DockStyle.Left, Width = 240, Text = "Руководство со скриншотами…" };
             UiTheme.Window(form);
             UiTheme.ActionButton(close);
+            UiTheme.SecondaryButton(illustrated);
+            illustrated.Click += delegate { OpenIllustrated(form); };
             footer.Controls.Add(close);
+            footer.Controls.Add(illustrated);
             form.Controls.Add(body);
             form.Controls.Add(footer);
             form.AcceptButton = close;

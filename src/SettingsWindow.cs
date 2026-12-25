@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 internal sealed class SettingsValues
@@ -53,7 +54,7 @@ internal sealed class SettingsWindow : Form
         var startupGroup = CreateSection("Оформление и запуск");
         var themeRow = CreateRowPanel();
         themeRow.Controls.Add(new Label { AutoSize = true, Text = "Тема интерфейса", Anchor = AnchorStyles.Left, Margin = new Padding(0, 4, 12, 0) }, 0, 0);
-        themeChoice = new ComboBox {
+        themeChoice = new SettingsComboBox(scroll) {
             DropDownStyle = ComboBoxStyle.DropDownList, Width = 220, Anchor = AnchorStyles.Left,
             BackColor = UiTheme.Surface, ForeColor = UiTheme.Ink, AccessibleName = "Тема интерфейса"
         };
@@ -103,7 +104,7 @@ internal sealed class SettingsWindow : Form
 
         var ttlRow = CreateRowPanel();
         ttlRow.Controls.Add(new Label { AutoSize = true, Text = "Автоудаление паролей", Anchor = AnchorStyles.Left, Margin = new Padding(0, 4, 12, 0) }, 0, 0);
-        passwordTtlChoice = new ComboBox {
+        passwordTtlChoice = new SettingsComboBox(scroll) {
             DropDownStyle = ComboBoxStyle.DropDownList, Width = 220, Anchor = AnchorStyles.Left,
             BackColor = UiTheme.Surface, ForeColor = UiTheme.Ink, AccessibleName = "Автоудаление паролей"
         };
@@ -135,8 +136,8 @@ internal sealed class SettingsWindow : Form
         keysGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 165f));
         keysGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 175f));
         keysGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        history = new ShortcutInputs(keysGrid, 0, "Открыть историю", values.Shortcuts[0], "Alt", "V");
-        capture = new ShortcutInputs(keysGrid, 1, "Снять экран", values.Shortcuts[1], "Alt", "S");
+        history = new ShortcutInputs(keysGrid, scroll, 0, "Открыть историю", values.Shortcuts[0], "Alt", "V");
+        capture = new ShortcutInputs(keysGrid, scroll, 1, "Снять экран", values.Shortcuts[1], "Alt", "S");
         AddToSection(keysGroup, keysGrid);
         AddToSection(keysGroup, new Label {
             AutoSize = true, ForeColor = UiTheme.Muted, Font = UiTheme.Small,
@@ -204,6 +205,10 @@ internal sealed class SettingsWindow : Form
         UiTheme.SecondaryButton(aboutButton);
         aboutButton.Click += delegate { using (var dialog = new AboutWindow()) dialog.ShowDialog(this); };
         versionRow.Controls.Add(aboutButton);
+        var guideButton = new Button { AutoSize = true, Text = "Руководство…", Margin = new Padding(8, 0, 0, 0) };
+        UiTheme.SecondaryButton(guideButton);
+        guideButton.Click += delegate { UsageGuide.OpenIllustrated(this); };
+        versionRow.Controls.Add(guideButton);
         AddToSection(updateGroup, versionRow);
         autoUpdateCheck = CreateCheck("Проверять обновления раз в сутки", values.AutoUpdateCheck);
         AddToSection(updateGroup, autoUpdateCheck);
@@ -369,17 +374,17 @@ internal sealed class SettingsWindow : Form
             key.SelectedItem = keyValue;
         }
 
-        internal ShortcutInputs(TableLayoutPanel grid, int row, string action, string value, string defaultMod, string defaultKey)
+        internal ShortcutInputs(TableLayoutPanel grid, ScrollableControl scroll, int row, string action, string value, string defaultMod, string defaultKey)
         {
             var label = new Label {
                 AutoSize = true, Text = action, Anchor = AnchorStyles.Left, Margin = new Padding(2, 4, 8, 4)
             };
-            modifier = new ComboBox {
+            modifier = new SettingsComboBox(scroll) {
                 Width = 162, DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left,
                 BackColor = UiTheme.Surface, ForeColor = UiTheme.Ink,
                 AccessibleName = action + ", модификаторы", Margin = new Padding(0, 2, 8, 4)
             };
-            key = new ComboBox {
+            key = new SettingsComboBox(scroll) {
                 Width = 118, DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left,
                 BackColor = UiTheme.Surface, ForeColor = UiTheme.Ink,
                 AccessibleName = action + ", клавиша", Margin = new Padding(0, 2, 0, 4)
@@ -398,5 +403,25 @@ internal sealed class SettingsWindow : Form
             grid.Controls.Add(modifier, 1, row);
             grid.Controls.Add(key, 2, row);
         }
+    }
+}
+
+internal sealed class SettingsComboBox : ComboBox
+{
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+    readonly ScrollableControl scroll;
+
+    internal SettingsComboBox(ScrollableControl scroll) { this.scroll = scroll; }
+
+    protected override void WndProc(ref Message message)
+    {
+        const int WmMouseWheel = 0x020A;
+        if (message.Msg == WmMouseWheel && !DroppedDown)
+        {
+            if (scroll != null && !scroll.IsDisposed && scroll.IsHandleCreated)
+                SendMessage(scroll.Handle, message.Msg, message.WParam, message.LParam);
+            return;
+        }
+        base.WndProc(ref message);
     }
 }

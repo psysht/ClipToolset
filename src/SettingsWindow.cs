@@ -192,11 +192,19 @@ internal sealed class SettingsWindow : Form
         AddSection(stack, ocrGroup);
 
         var updateGroup = CreateSection("Обновления");
-        AddToSection(updateGroup, new Label {
+        var versionRow = new FlowLayoutPanel {
+            AutoSize = true, Dock = DockStyle.Top, WrapContents = false, Margin = new Padding(0, 0, 0, 4)
+        };
+        versionRow.Controls.Add(new Label {
             AutoSize = true, Text = "Текущая версия: v" + AppUpdater.FormatShortVersion(AppUpdater.CurrentVersion()),
             AccessibleName = "Текущая версия", ForeColor = UiTheme.Muted, Font = UiTheme.Small,
-            Margin = new Padding(3, 2, 3, 5)
+            Margin = new Padding(3, 8, 12, 0)
         });
+        var aboutButton = new Button { AutoSize = true, Text = "О программе…", Margin = Padding.Empty };
+        UiTheme.SecondaryButton(aboutButton);
+        aboutButton.Click += delegate { using (var dialog = new AboutWindow()) dialog.ShowDialog(this); };
+        versionRow.Controls.Add(aboutButton);
+        AddToSection(updateGroup, versionRow);
         autoUpdateCheck = CreateCheck("Проверять обновления раз в сутки", values.AutoUpdateCheck);
         AddToSection(updateGroup, autoUpdateCheck);
         var updateButton = new Button { AutoSize = true, Text = "Проверить обновления…" };

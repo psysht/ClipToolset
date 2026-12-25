@@ -537,6 +537,12 @@ internal static class ClipToolsetTests
                     var days = (NumericUpDown)FindAccessible(settings, "Срок хранения, дней");
                     Assert(days.Value == 30, "reset restores default retention");
                 }
+                using (var about = new AboutWindow())
+                {
+                    var license = (TextBox)FindAccessible(about, "Текст лицензии");
+                    Assert(license != null && license.ReadOnly && license.Text.Contains("Киселев Никита Евгеньевич") &&
+                        license.Text.Contains("Сторонние компоненты"), "about window displays complete embedded license and author");
+                }
             }
         }
         finally

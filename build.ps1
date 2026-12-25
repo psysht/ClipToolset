@@ -71,6 +71,7 @@ try {
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Destination (Join-Path $portableStage 'README.md') -Force
         }
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE.txt') -Destination (Join-Path $portableStage 'LICENSE.txt')
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'docs') -Destination (Join-Path $portableStage 'docs') -Recurse
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [System.IO.Compression.ZipFile]::CreateFromDirectory($portableStage, $portableZip)
     }

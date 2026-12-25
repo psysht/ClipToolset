@@ -30,6 +30,7 @@ internal static class ClipToolsetTests
             TestPlacementAndZoom();
             TestUpdaterMetadata();
             TestPortableUpdateFiles();
+            TestPortableDocumentSync();
             TestUiFormsConstruction();
             Console.WriteLine("ALL TESTS PASSED (" + passed + " assertions).");
             return 0;
@@ -135,6 +136,28 @@ internal static class ClipToolsetTests
                 Directory.Delete(root, true);
             }
         }
+    }
+
+    static void TestPortableDocumentSync()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ClipToolset-docs-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root);
+            string readme = Path.Combine(root, "README.md"), license = Path.Combine(root, "LICENSE.txt");
+            File.WriteAllText(readme, "personal notes");
+            using (var store = new HistoryStore(Path.Combine(root, "data")))
+            {
+                AppUpdater.SyncPortableDocuments(root, store, "1.2.6");
+                Assert(File.ReadAllText(readme).Contains("ClipToolset") && File.ReadAllText(license).Contains("Киселев Никита Евгеньевич"), "portable documents restored from embedded resources");
+                string[] backups = Directory.GetFiles(root, "README.md.backup-*");
+                Assert(backups.Length == 1 && File.ReadAllText(backups[0]) == "personal notes", "document synchronization preserves existing file");
+                File.WriteAllText(readme, "edited after update");
+                AppUpdater.SyncPortableDocuments(root, store, "1.2.6");
+                Assert(File.ReadAllText(readme) == "edited after update" && Directory.GetFiles(root, "README.md.backup-*").Length == 1, "same version does not overwrite later edits");
+            }
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
     static void TestIconsAndThemes()

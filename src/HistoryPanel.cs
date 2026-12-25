@@ -2115,8 +2115,15 @@ internal sealed class HistoryPanel : Form
             {
                 using (var history = new HistoryStore(AppUpdater.PrepareDataDirectory(AppDomain.CurrentDomain.BaseDirectory,
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData))))
-                using (var panel = new HistoryPanel(history))
-                    Application.Run();
+                {
+                    if (!AppUpdater.IsInstalledDeployment())
+                    {
+                        try { AppUpdater.SyncPortableDocuments(AppDomain.CurrentDomain.BaseDirectory, history, AppUpdater.FormatShortVersion(AppUpdater.CurrentVersion())); }
+                        catch (Exception ex) { MessageBox.Show("Не удалось обновить документы portable-версии: " + ex.Message, "ClipToolset"); }
+                    }
+                    using (var panel = new HistoryPanel(history))
+                        Application.Run();
+                }
             }
             catch (Exception ex) { MessageBox.Show(ex.Message, "ClipToolset"); }
         }

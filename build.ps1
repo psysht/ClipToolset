@@ -41,6 +41,7 @@ New-Item -ItemType Directory -Force dist | Out-Null
 $target = Join-Path $PSScriptRoot "dist\ClipToolset.exe"
 
 $icons = Get-ChildItem -LiteralPath assets\icons -Filter *.svg | ForEach-Object { "/resource:$($_.FullName),icons.$($_.Name)" }
+$documents = @('README.md', 'LICENSE.txt') | ForEach-Object { "/resource:$(Join-Path $PSScriptRoot $_),portable.$_" }
 $drawingReferences = @("/r:$framework\System.Xaml.dll", "/r:$framework\System.IO.Compression.dll", "/r:$framework\System.IO.Compression.FileSystem.dll") + (@('WindowsBase','PresentationCore') | ForEach-Object { "/r:$framework\WPF\$_.dll" })
 $stage = Join-Path ([IO.Path]::GetTempPath()) ("ClipToolset-build-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $stage | Out-Null
@@ -50,13 +51,13 @@ $setup = Join-Path $stage 'ClipToolset-Setup.exe'
 $portableZip = Join-Path $stage 'ClipToolset-Portable.zip'
 try {
     if ($Test) {
-        & "$framework\csc.exe" /nologo /target:exe /main:ClipToolsetTests /platform:x64 /codepage:65001 "/out:$testOutput" /r:System.Drawing.dll /r:System.Windows.Forms.dll "/r:$framework\System.Runtime.WindowsRuntime.dll" "/r:$framework\System.Runtime.dll" "/r:$framework\System.Runtime.InteropServices.WindowsRuntime.dll" @references @drawingReferences @icons src\*.cs tests\*.cs
+        & "$framework\csc.exe" /nologo /target:exe /main:ClipToolsetTests /platform:x64 /codepage:65001 "/out:$testOutput" /r:System.Drawing.dll /r:System.Windows.Forms.dll "/r:$framework\System.Runtime.WindowsRuntime.dll" "/r:$framework\System.Runtime.dll" "/r:$framework\System.Runtime.InteropServices.WindowsRuntime.dll" @references @drawingReferences @icons @documents src\*.cs tests\*.cs
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         & $testOutput
         exit $LASTEXITCODE
     }
 
-    & "$framework\csc.exe" /nologo /target:winexe /platform:x64 /codepage:65001 "/out:$outputName" /win32manifest:src\app.manifest /win32icon:assets\icons\cliptoolset.ico /r:System.Drawing.dll /r:System.Windows.Forms.dll "/r:$framework\System.Runtime.WindowsRuntime.dll" "/r:$framework\System.Runtime.dll" "/r:$framework\System.Runtime.InteropServices.WindowsRuntime.dll" @references @drawingReferences @icons src\*.cs
+    & "$framework\csc.exe" /nologo /target:winexe /platform:x64 /codepage:65001 "/out:$outputName" /win32manifest:src\app.manifest /win32icon:assets\icons\cliptoolset.ico /r:System.Drawing.dll /r:System.Windows.Forms.dll "/r:$framework\System.Runtime.WindowsRuntime.dll" "/r:$framework\System.Runtime.dll" "/r:$framework\System.Runtime.InteropServices.WindowsRuntime.dll" @references @drawingReferences @icons @documents src\*.cs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     if ($Installer) {
         & $InnoCompiler /Qp "/O$stage" "/DAppBinary=$outputName" installer.iss

@@ -130,6 +130,32 @@ internal static class AppUpdater
             : Path.Combine(appDirectory, "data");
     }
 
+    internal static void SyncPortableDocuments(string appDirectory, HistoryStore store, string version)
+    {
+        const string key = "portable_documents_version";
+        if (store.Setting(key, "") == version) return;
+        foreach (string name in new[] { "README.md", "LICENSE.txt" })
+        {
+            byte[] updated;
+            using (var source = typeof(AppUpdater).Assembly.GetManifestResourceStream("portable." + name))
+            {
+                if (source == null) throw new InvalidDataException("В программе отсутствует " + name + ".");
+                using (var buffer = new MemoryStream()) { source.CopyTo(buffer); updated = buffer.ToArray(); }
+            }
+            string path = Path.Combine(appDirectory, name);
+            if (File.Exists(path))
+            {
+                byte[] existing = File.ReadAllBytes(path);
+                bool equal = existing.Length == updated.Length;
+                for (int i = 0; equal && i < existing.Length; i++) equal = existing[i] == updated[i];
+                if (equal) continue;
+                File.Copy(path, path + ".backup-" + Guid.NewGuid().ToString("N"));
+            }
+            File.WriteAllBytes(path, updated);
+        }
+        store.SetSetting(key, version);
+    }
+
     internal static string PrepareDataDirectory(string appDirectory, string localAppData)
     {
         string destination = DataDirectory(appDirectory, localAppData);

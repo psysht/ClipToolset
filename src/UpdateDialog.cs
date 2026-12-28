@@ -174,9 +174,23 @@ internal sealed class UpdateDialog : Form
 
         string rawNotes = string.IsNullOrWhiteSpace(info.ReleaseNotes)
             ? "Описание изменений не указано."
-            : info.ReleaseNotes.Replace("\r\n", "\n").Replace("\n", "\r\n");
+            : FormatReleaseNotes(info.ReleaseNotes);
         notesBox.Text = "Что нового в v" + info.DisplayVersion + ":\r\n\r\n" + rawNotes;
         notesBox.Select(0, 0);
+    }
+
+    internal static string FormatReleaseNotes(string notes)
+    {
+        string[] lines = (notes ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i];
+            line = System.Text.RegularExpressions.Regex.Replace(line, @"^\s*#{1,6}\s+", "");
+            line = System.Text.RegularExpressions.Regex.Replace(line, @"^(\s*)[-*]\s+", "$1• ");
+            line = System.Text.RegularExpressions.Regex.Replace(line, @"\[([^\]]+)\]\((https?://[^)]+)\)", "$1 ($2)");
+            lines[i] = line.Replace("**", "").Replace("`", "");
+        }
+        return string.Join("\r\n", lines);
     }
 
     async void StartInstall()

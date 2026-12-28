@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Drawing;
 using System.Diagnostics;
+using System.IO;
 using System.Windows.Forms;
 
 internal static class UsageGuide
@@ -9,7 +10,8 @@ internal static class UsageGuide
 
     internal static void OpenIllustrated(IWin32Window owner)
     {
-        try { Process.Start(new ProcessStartInfo { FileName = IllustratedGuideUrl, UseShellExecute = true }); }
+        string local = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "docs", "USER_GUIDE.html");
+        try { Process.Start(new ProcessStartInfo { FileName = File.Exists(local) ? local : IllustratedGuideUrl, UseShellExecute = true }); }
         catch (Exception ex) { MessageBox.Show(owner, "Не удалось открыть руководство: " + ex.Message, "ClipToolset"); }
     }
 

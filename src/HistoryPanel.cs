@@ -114,6 +114,8 @@ internal sealed class HistoryPanel : Form
     readonly System.Windows.Forms.Timer ocrTimer = new System.Windows.Forms.Timer { Interval = 2000 };
     readonly System.Windows.Forms.Timer updateTimer = new System.Windows.Forms.Timer { Interval = 60 * 60 * 1000 };
     ReleaseInfo availableUpdate;
+    bool showingUpdateBalloon;
+    readonly ToolStripMenuItem availableUpdateItem = new ToolStripMenuItem { Visible = false };
     bool checkingUpdates;
     CancellationTokenSource countdown;
     readonly ToolStripMenuItem cancelTimer = new ToolStripMenuItem("Отменить таймер снимка") { Visible = false };
@@ -412,13 +414,16 @@ internal sealed class HistoryPanel : Form
         });
         trayMenu.Items.Add("Настройки…", null, delegate { ShowSettings(); });
         trayMenu.Items.Add("Проверить обновления…", null, delegate { ShowUpdates(null); });
+        availableUpdateItem.Click += delegate { if (availableUpdate != null) ShowUpdates(availableUpdate); };
+        trayMenu.Items.Add(availableUpdateItem);
         trayMenu.Items.Add("Как пользоваться ClipToolset…", null, delegate { ShowGuide(); });
         trayMenu.Items.Add("Очистить историю…", null, delegate { ConfirmClear(); });
         trayMenu.Items.Add("Выход", null, delegate { Application.ExitThread(); });
 
         tray = new NotifyIcon { Text = "ClipToolset", Icon = Icon, ContextMenuStrip = trayMenu, Visible = true };
         tray.DoubleClick += delegate { OpenPanel(IntPtr.Zero); };
-        tray.BalloonTipClicked += delegate { if (availableUpdate != null) ShowUpdates(availableUpdate); };
+        tray.BalloonTipClicked += delegate { bool update = showingUpdateBalloon; showingUpdateBalloon = false; if (update && availableUpdate != null) ShowUpdates(availableUpdate); };
+        tray.BalloonTipClosed += delegate { showingUpdateBalloon = false; };
         updateTimer.Tick += delegate { CheckUpdatesInBackground(); };
         updateTimer.Start();
 
@@ -674,6 +679,7 @@ internal sealed class HistoryPanel : Form
                 QuickCopy = quickCopy,
                 BackgroundOcr = backgroundOcr,
                 AutoUpdateCheck = store.Setting("auto_update_check", "0") == "1",
+                AvailableUpdateVersion = availableUpdate == null ? null : availableUpdate.DisplayVersion,
                 RetentionDays = store.RetentionDays,
                 Shortcuts = (string[])shortcuts.Clone(),
                 TesseractPath = store.Setting("tesseract_path", "")
@@ -687,7 +693,7 @@ internal sealed class HistoryPanel : Form
             catch (Exception ex) { startupError = "Настройка автозапуска недоступна. " + ex.Message; }
             using (var window = new SettingsWindow(values, startupError, notice,
                 delegate(SettingsValues next) { return ApplySettings(next, values.StartWithWindows); },
-                delegate { ShowUpdates(null); }))
+                delegate { ShowUpdates(availableUpdate); }))
             {
                 if (Visible) window.ShowDialog(this);
                 else { window.StartPosition = FormStartPosition.CenterScreen; window.ShowDialog(); }
@@ -781,6 +787,9 @@ internal sealed class HistoryPanel : Form
             var release = await AppUpdater.CheckLatestAsync(CancellationToken.None);
             if (IsDisposed || !AppUpdater.IsNewer(release)) return;
             availableUpdate = release;
+            availableUpdateItem.Text = "Доступна версия v" + release.DisplayVersion + "…";
+            availableUpdateItem.Visible = true;
+            showingUpdateBalloon = true;
             tray.ShowBalloonTip(10000, "Доступна ClipToolset v" + release.DisplayVersion,
                 "Нажмите, чтобы посмотреть изменения и обновить программу.", ToolTipIcon.Info);
         }
@@ -909,7 +918,7 @@ internal sealed class HistoryPanel : Form
     void Notify(string message)
     {
         if (Visible && !IsDisposed) ShowInlineToast(message);
-        else tray.ShowBalloonTip(3500, "ClipToolset", message, ToolTipIcon.Info);
+        else { showingUpdateBalloon = false; tray.ShowBalloonTip(3500, "ClipToolset", message, ToolTipIcon.Info); }
     }
 
     void OpenPanel(IntPtr previous)
@@ -2110,7 +2119,7 @@ internal sealed class HistoryPanel : Form
         using (var mutex = new Mutex(true, @"Local\ClipToolset.History", out first))
         {
             if (!first) { MessageBox.Show("ClipToolset уже работает в трее."); return; }
-            if (args != null && args.Length > 0 && args[0] == "--cleanup-update") AppUpdater.CleanupOldUpdateBinary();
+            AppUpdater.CleanupOldUpdateBinary();
             try
             {
                 using (var history = new HistoryStore(AppUpdater.PrepareDataDirectory(AppDomain.CurrentDomain.BaseDirectory,

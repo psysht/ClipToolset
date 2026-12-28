@@ -83,10 +83,29 @@ internal static class AppUpdater
         try
         {
             string dir = AppDomain.CurrentDomain.BaseDirectory;
-            string oldExe = Path.Combine(dir, "ClipToolset-update.exe");
-            if (File.Exists(oldExe)) File.Delete(oldExe);
+            CleanupOwnedUpdateBinaries(dir, Application.ExecutablePath);
         }
         catch { }
+    }
+
+    internal static void CleanupOwnedUpdateBinaries(string dir, string currentExecutable)
+    {
+        foreach (string marker in Directory.GetFiles(dir, "ClipToolset-update-*.pending"))
+        {
+            try
+            {
+                string markerName = Path.GetFileName(marker);
+                string id = markerName.Substring("ClipToolset-update-".Length);
+                id = id.Substring(0, id.Length - ".pending".Length);
+                Guid parsed;
+                if (id.Length != 32 || !Guid.TryParseExact(id, "N", out parsed) || File.ReadAllText(marker) != "ClipToolset portable update " + id) continue;
+                string oldExe = Path.Combine(dir, "ClipToolset-update-" + id + ".exe");
+                if (string.Equals(Path.GetFullPath(oldExe), Path.GetFullPath(currentExecutable), StringComparison.OrdinalIgnoreCase)) continue;
+                if (File.Exists(oldExe)) File.Delete(oldExe);
+                File.Delete(marker);
+            }
+            catch { }
+        }
     }
 
     internal static void LaunchPendingIfAny()
@@ -134,17 +153,33 @@ internal static class AppUpdater
     {
         const string key = "portable_documents_version";
         if (store.Setting(key, "") == version) return;
-        foreach (string name in new[] { "README.md", "LICENSE.txt" })
+        var resources = new Dictionary<string, string> {
+            { "README.md", "portable.README.md" },
+            { "LICENSE.txt", "portable.LICENSE.txt" },
+            { Path.Combine("docs", "USER_GUIDE.html"), "guide.USER_GUIDE.html" },
+            { Path.Combine("docs", "USER_GUIDE.md"), "guide.USER_GUIDE.md" }
+        };
+        foreach (string resource in typeof(AppUpdater).Assembly.GetManifestResourceNames())
+        {
+            const string prefix = "guide.images.";
+            if (resource.StartsWith(prefix, StringComparison.Ordinal))
+                resources.Add(Path.Combine("docs", "images", resource.Substring(prefix.Length)), resource);
+        }
+        foreach (var item in resources)
         {
             byte[] updated;
-            using (var source = typeof(AppUpdater).Assembly.GetManifestResourceStream("portable." + name))
+            using (var source = typeof(AppUpdater).Assembly.GetManifestResourceStream(item.Value))
             {
-                if (source == null) throw new InvalidDataException("В программе отсутствует " + name + ".");
+                if (source == null) throw new InvalidDataException("В программе отсутствует " + item.Key + ".");
                 using (var buffer = new MemoryStream()) { source.CopyTo(buffer); updated = buffer.ToArray(); }
             }
-            string path = Path.Combine(appDirectory, name);
+            string path = Path.Combine(appDirectory, item.Key);
+            EnsureSafePortableDirectory(appDirectory, Path.GetDirectoryName(item.Key));
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
             if (File.Exists(path))
             {
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Файл документа является ссылкой: " + path);
                 byte[] existing = File.ReadAllBytes(path);
                 bool equal = existing.Length == updated.Length;
                 for (int i = 0; equal && i < existing.Length; i++) equal = existing[i] == updated[i];
@@ -414,27 +449,41 @@ internal static class AppUpdater
 
         currentExe = Path.GetFullPath(currentExe);
         string appDir = Path.GetDirectoryName(currentExe);
-        string backupExe = Path.Combine(appDir, "ClipToolset-update.exe");
-        string[] names = { "README.md", "LICENSE.txt" };
-        string[] backups = new string[names.Length];
-        bool[] attempted = new bool[names.Length];
+        string updateId = Guid.NewGuid().ToString("N");
+        string backupExe = Path.Combine(appDir, "ClipToolset-update-" + updateId + ".exe");
+        string marker = Path.Combine(appDir, "ClipToolset-update-" + updateId + ".pending");
+        var names = new List<string> { "README.md", "LICENSE.txt" };
+        string packageDocs = Path.Combine(extractDir, "docs");
+        if (!Directory.Exists(packageDocs) || !File.Exists(Path.Combine(packageDocs, "USER_GUIDE.html")))
+            throw new InvalidDataException("В архиве отсутствует локальное руководство.");
+        CollectPortableDocs(packageDocs, "docs", names);
+        string[] backups = new string[names.Count];
+        bool[] attempted = new bool[names.Count];
+        bool[] changed = new bool[names.Count];
         bool movedExe = false;
         bool installedExe = false;
         bool stagedExeCreated = false;
+        bool markerCreated = false;
         string stagedExe = currentExe + ".new-" + Guid.NewGuid().ToString("N");
 
-        if (File.Exists(backupExe))
-            throw new IOException("Файл ClipToolset-update.exe уже существует. Удалите или переместите его перед обновлением.");
+        CleanupOwnedUpdateBinaries(appDir, currentExe);
         foreach (string name in names)
             if (!File.Exists(Path.Combine(extractDir, name)))
                 throw new InvalidDataException("В архиве обновления отсутствует " + name + ".");
 
         try
         {
-            for (int i = 0; i < names.Length; i++)
+            for (int i = 0; i < names.Count; i++)
             {
                 string destination = Path.Combine(appDir, names[i]);
                 if (Directory.Exists(destination)) throw new IOException("Путь занят папкой: " + destination);
+                string parent = Path.GetDirectoryName(destination);
+                EnsureSafePortableDirectory(appDir, Path.GetDirectoryName(names[i]));
+                Directory.CreateDirectory(parent);
+                if (File.Exists(destination) && (File.GetAttributes(destination) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Файл документа является ссылкой: " + destination);
+                changed[i] = !File.Exists(destination) || !FilesEqual(destination, Path.Combine(extractDir, names[i]));
+                if (!changed[i]) continue;
                 if (File.Exists(destination))
                 {
                     backups[i] = destination + ".backup-" + Guid.NewGuid().ToString("N");
@@ -443,13 +492,19 @@ internal static class AppUpdater
             }
             File.Copy(extractedExe, stagedExe);
             stagedExeCreated = true;
+            using (var markerStream = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                markerCreated = true;
+                using (var writer = new StreamWriter(markerStream)) writer.Write("ClipToolset portable update " + updateId);
+            }
             File.Move(currentExe, backupExe);
             movedExe = true;
             File.Move(stagedExe, currentExe);
             stagedExeCreated = false;
             installedExe = true;
-            for (int i = 0; i < names.Length; i++)
+            for (int i = 0; i < names.Count; i++)
             {
+                if (!changed[i]) continue;
                 attempted[i] = true;
                 File.Copy(Path.Combine(extractDir, names[i]), Path.Combine(appDir, names[i]), true);
             }
@@ -457,7 +512,7 @@ internal static class AppUpdater
         catch (Exception ex)
         {
             bool rollbackFailed = false;
-            for (int i = 0; i < names.Length; i++)
+            for (int i = 0; i < names.Count; i++)
             {
                 if (!attempted[i]) continue;
                 string destination = Path.Combine(appDir, names[i]);
@@ -485,7 +540,48 @@ internal static class AppUpdater
         finally
         {
             if (stagedExeCreated) try { File.Delete(stagedExe); } catch { }
+            if (markerCreated && !File.Exists(backupExe)) try { File.Delete(marker); } catch { }
         }
+    }
+
+    static void EnsureSafePortableDirectory(string root, string relative)
+    {
+        string current = root;
+        if (string.IsNullOrEmpty(relative)) return;
+        foreach (string part in relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
+        {
+            if (part.Length == 0) continue;
+            current = Path.Combine(current, part);
+            if (Directory.Exists(current) && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Папка документов является ссылкой: " + current);
+        }
+    }
+
+    static void CollectPortableDocs(string directory, string relative, List<string> files)
+    {
+        if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Папка руководства содержит ссылку.");
+        foreach (string file in Directory.GetFiles(directory))
+        {
+            if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Руководство содержит ссылку на файл.");
+            files.Add(Path.Combine(relative, Path.GetFileName(file)));
+        }
+        foreach (string child in Directory.GetDirectories(directory))
+            CollectPortableDocs(child, Path.Combine(relative, Path.GetFileName(child)), files);
+    }
+
+    static bool FilesEqual(string first, string second)
+    {
+        var a = new FileInfo(first); var b = new FileInfo(second);
+        if (a.Length != b.Length) return false;
+        using (var left = a.OpenRead())
+        using (var right = b.OpenRead())
+        {
+            int x, y;
+            do { x = left.ReadByte(); y = right.ReadByte(); if (x != y) return false; } while (x != -1);
+        }
+        return true;
     }
 
     internal static ReleaseInfo ParseReleaseJson(string json)

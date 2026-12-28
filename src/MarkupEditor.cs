@@ -102,6 +102,7 @@ internal sealed class MarkupEditor : Form
 
         // Row 1: Actions, Undo/Redo, Zoom
         var actions = UiTheme.Toolbar();
+        actions.CanOverflow = true;
         actions.ImageScalingSize = new Size(18, 18);
         if (startCapture != null)
             actions.Items.Add(CaptureTimer.Button(delegate(int delay) { startCapture(delay, this); }));
@@ -123,23 +124,24 @@ internal sealed class MarkupEditor : Form
         actions.Items.AddRange(new ToolStripItem[] { copyButton, saveButton, printButton, ocrToggle, new ToolStripSeparator() });
 
         undo = new ToolStripButton("Отменить", UiIcons.Get("undo"), delegate { ReplayEdit(false); }) {
-            Enabled = false, DisplayStyle = ToolStripItemDisplayStyle.ImageAndText,
+            Enabled = false, DisplayStyle = ToolStripItemDisplayStyle.Image,
             ToolTipText = "Отменить последнее действие (Ctrl+Z)"
         };
         redo = new ToolStripButton("Повторить", UiIcons.Get("redo"), delegate { ReplayEdit(true); }) {
-            Enabled = false, DisplayStyle = ToolStripItemDisplayStyle.ImageAndText,
+            Enabled = false, DisplayStyle = ToolStripItemDisplayStyle.Image,
             ToolTipText = "Повторить отменённое действие (Ctrl+Y или Ctrl+Shift+Z)"
         };
         actions.Items.Add(undo);
         actions.Items.Add(redo);
         actions.Items.Add(new ToolStripSeparator());
 
-        var zoomOut = new ToolStripButton("−") { AccessibleName = "Уменьшить", ToolTipText = "Уменьшить (Ctrl+−)" };
-        var zoomIn = new ToolStripButton("+") { AccessibleName = "Увеличить", ToolTipText = "Увеличить (Ctrl++)" };
+        var zoomOut = new ToolStripButton("−") { AccessibleName = "Уменьшить", ToolTipText = "Уменьшить (Ctrl+−)", Overflow = ToolStripItemOverflow.Never };
+        var zoomIn = new ToolStripButton("+") { AccessibleName = "Увеличить", ToolTipText = "Увеличить (Ctrl++)", Overflow = ToolStripItemOverflow.Never };
         zoomOut.Click += delegate { StepZoom(false); };
         zoomIn.Click += delegate { StepZoom(true); };
         actions.Items.Add(zoomOut);
         zoom = ImageZoom.AddControl(actions, true);
+        zoom.Overflow = ToolStripItemOverflow.Never;
         actions.Items.Add(zoomIn);
         zoom.SelectedIndexChanged += delegate { UpdateZoom(); };
         viewport.SizeChanged += delegate { if (zoom.SelectedIndex == ImageZoom.FitIndex) UpdateZoom(); };

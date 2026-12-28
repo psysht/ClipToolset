@@ -59,6 +59,8 @@ internal static class ClipToolsetTests
         Assert(!AppUpdater.IsTrustedDownloadUrl("https://github.com.evil.example/psysht/ClipToolset/releases/download/x"), "untrusted download rejected");
         var sums = AppUpdater.ParseSha256Sums(new string('a', 64) + "  ClipToolset-Setup-v1.3.0.exe\n");
         Assert(sums.ContainsKey("ClipToolset-Setup-v1.3.0.exe"), "checksum parsed");
+        string formatted = UpdateDialog.FormatReleaseNotes("### Что нового\n- **Исправление** `Ctrl+V`\n[Подробности](https://example.com)");
+        Assert(formatted.Contains("Что нового") && formatted.Contains("• Исправление Ctrl+V") && formatted.Contains("Подробности (https://example.com)") && !formatted.Contains("###") && !formatted.Contains("**"), "release notes formatting preserves text and links");
         string dir = Path.Combine(Path.GetTempPath(), "ClipToolset-mode-" + Guid.NewGuid().ToString("N"));
         try
         {
@@ -98,12 +100,23 @@ internal static class ClipToolsetTests
             File.WriteAllText(Path.Combine(app, "data", "history.sqlite"), "history");
             File.WriteAllBytes(Path.Combine(extracted, "ClipToolset.exe"), new byte[50000]);
             File.WriteAllText(Path.Combine(extracted, "README.md"), "new readme");
+            Directory.CreateDirectory(Path.Combine(extracted, "docs", "images"));
+            File.WriteAllText(Path.Combine(extracted, "docs", "USER_GUIDE.html"), "new guide");
+            File.WriteAllText(Path.Combine(extracted, "docs", "images", "sample.png"), "new image");
             bool missingRejected = false;
             try { AppUpdater.ApplyPortableFiles(extracted, exe); }
             catch (InvalidDataException) { missingRejected = true; }
             Assert(missingRejected && File.ReadAllText(exe) == "old executable" &&
                 File.ReadAllText(Path.Combine(app, "README.md")) == "user readme", "missing document leaves portable files unchanged");
             File.WriteAllText(Path.Combine(extracted, "LICENSE.txt"), "new license");
+            Directory.CreateDirectory(Path.Combine(app, "docs"));
+            File.WriteAllText(Path.Combine(app, "docs", "USER_GUIDE.html"), "personal changes");
+            File.WriteAllText(Path.Combine(app, "docs", "my-notes.txt"), "keep");
+            File.WriteAllText(Path.Combine(app, "ClipToolset-update.exe"), "user file");
+            string unrelatedId = Guid.NewGuid().ToString("N");
+            string unrelated = Path.Combine(app, "ClipToolset-update-" + unrelatedId + ".exe");
+            File.WriteAllText(unrelated, "unrelated executable");
+            File.WriteAllText(Path.Combine(app, "ClipToolset-update-" + unrelatedId + ".pending"), "not an update marker");
             string failedApp = Path.Combine(root, "failed-app");
             Directory.CreateDirectory(failedApp);
             string failedExe = Path.Combine(failedApp, "ClipToolset.exe");
@@ -120,7 +133,8 @@ internal static class ClipToolsetTests
                 File.ReadAllText(Path.Combine(failedApp, "README.md")) == "original readme" &&
                 File.ReadAllText(lockedLicense) == "original license", "failed document update restores original files");
             AppUpdater.ApplyPortableFiles(extracted, exe);
-            Assert(new FileInfo(exe).Length == 50000 && File.ReadAllText(Path.Combine(app, "ClipToolset-update.exe")) == "old executable", "portable executable replaced with backup");
+            string[] oldExecutables = Array.FindAll(Directory.GetFiles(app, "ClipToolset-update-*.exe"), path => path != unrelated);
+            Assert(new FileInfo(exe).Length == 50000 && oldExecutables.Length == 1 && File.ReadAllText(oldExecutables[0]) == "old executable", "portable executable replaced with owned backup");
             Assert(File.ReadAllText(Path.Combine(app, "README.md")) == "new readme" &&
                 File.ReadAllText(Path.Combine(app, "LICENSE.txt")) == "new license", "portable documents updated");
             string[] readmeBackups = Directory.GetFiles(app, "README.md.backup-*");
@@ -128,6 +142,16 @@ internal static class ClipToolsetTests
             Assert(readmeBackups.Length == 1 && File.ReadAllText(readmeBackups[0]) == "user readme" &&
                 licenseBackups.Length == 1 && File.ReadAllText(licenseBackups[0]) == "old license", "portable document backups preserve originals");
             Assert(File.ReadAllText(Path.Combine(app, "data", "history.sqlite")) == "history", "portable data remains unchanged");
+            Assert(File.ReadAllText(Path.Combine(app, "docs", "USER_GUIDE.html")) == "new guide" &&
+                File.ReadAllText(Path.Combine(app, "docs", "my-notes.txt")) == "keep" &&
+                File.ReadAllText(Directory.GetFiles(Path.Combine(app, "docs"), "USER_GUIDE.html.backup-*")[0]) == "personal changes", "guide updated while preserving user files and edits");
+            AppUpdater.CleanupOwnedUpdateBinaries(app, oldExecutables[0]);
+            Assert(File.Exists(oldExecutables[0]), "running backup is not deleted");
+            AppUpdater.CleanupOwnedUpdateBinaries(app, exe);
+            Assert(!File.Exists(oldExecutables[0]) && File.ReadAllText(Path.Combine(app, "ClipToolset-update.exe")) == "user file" &&
+                File.ReadAllText(unrelated) == "unrelated executable", "owned update cleaned without touching unmarked files");
+            AppUpdater.ApplyPortableFiles(extracted, exe);
+            Assert(Directory.GetFiles(app, "README.md.backup-*").Length == 1 && Directory.GetFiles(app, "LICENSE.txt.backup-*").Length == 1, "unchanged documents do not create extra backups");
         }
         finally
         {
@@ -151,6 +175,8 @@ internal static class ClipToolsetTests
             {
                 AppUpdater.SyncPortableDocuments(root, store, "1.2.6");
                 Assert(File.ReadAllText(readme).Contains("ClipToolset") && File.ReadAllText(license).Contains("Киселев Никита Евгеньевич"), "portable documents restored from embedded resources");
+                Assert(File.ReadAllText(Path.Combine(root, "docs", "USER_GUIDE.html")).Contains("images/history-example.png") &&
+                    File.Exists(Path.Combine(root, "docs", "images", "history-example.png")), "portable offline guide and image restored from embedded resources");
                 string[] backups = Directory.GetFiles(root, "README.md.backup-*");
                 Assert(backups.Length == 1 && File.ReadAllText(backups[0]) == "personal notes", "document synchronization preserves existing file");
                 File.WriteAllText(readme, "edited after update");

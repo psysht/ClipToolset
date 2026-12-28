@@ -49,18 +49,22 @@ $outputName = Join-Path $stage 'ClipToolset.exe'
 $testOutput = Join-Path $stage 'ClipToolset.Tests.exe'
 $setup = Join-Path $stage 'ClipToolset-Setup.exe'
 $portableZip = Join-Path $stage 'ClipToolset-Portable.zip'
+$guideHtml = Join-Path $stage 'USER_GUIDE.html'
 try {
+    & (Join-Path $PSScriptRoot 'generate-guide.ps1') -OutputPath $guideHtml
+    $guideResources = @("/resource:$guideHtml,guide.USER_GUIDE.html", "/resource:$(Join-Path $PSScriptRoot 'docs\USER_GUIDE.md'),guide.USER_GUIDE.md")
+    $guideResources += Get-ChildItem -LiteralPath 'docs\images' -File | Where-Object { $_.Name -ne 'settings-example.png' } | ForEach-Object { "/resource:$($_.FullName),guide.images.$($_.Name)" }
     if ($Test) {
-        & "$framework\csc.exe" /nologo /target:exe /main:ClipToolsetTests /platform:x64 /codepage:65001 "/out:$testOutput" /r:System.Drawing.dll /r:System.Windows.Forms.dll "/r:$framework\System.Runtime.WindowsRuntime.dll" "/r:$framework\System.Runtime.dll" "/r:$framework\System.Runtime.InteropServices.WindowsRuntime.dll" @references @drawingReferences @icons @documents src\*.cs tests\*.cs
+        & "$framework\csc.exe" /nologo /target:exe /main:ClipToolsetTests /platform:x64 /codepage:65001 "/out:$testOutput" /r:System.Drawing.dll /r:System.Windows.Forms.dll "/r:$framework\System.Runtime.WindowsRuntime.dll" "/r:$framework\System.Runtime.dll" "/r:$framework\System.Runtime.InteropServices.WindowsRuntime.dll" @references @drawingReferences @icons @documents @guideResources src\*.cs tests\*.cs
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         & $testOutput
         exit $LASTEXITCODE
     }
 
-    & "$framework\csc.exe" /nologo /target:winexe /platform:x64 /codepage:65001 "/out:$outputName" /win32manifest:src\app.manifest /win32icon:assets\icons\cliptoolset.ico /r:System.Drawing.dll /r:System.Windows.Forms.dll "/r:$framework\System.Runtime.WindowsRuntime.dll" "/r:$framework\System.Runtime.dll" "/r:$framework\System.Runtime.InteropServices.WindowsRuntime.dll" @references @drawingReferences @icons @documents src\*.cs
+    & "$framework\csc.exe" /nologo /target:winexe /platform:x64 /codepage:65001 "/out:$outputName" /win32manifest:src\app.manifest /win32icon:assets\icons\cliptoolset.ico /r:System.Drawing.dll /r:System.Windows.Forms.dll "/r:$framework\System.Runtime.WindowsRuntime.dll" "/r:$framework\System.Runtime.dll" "/r:$framework\System.Runtime.InteropServices.WindowsRuntime.dll" @references @drawingReferences @icons @documents @guideResources src\*.cs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     if ($Installer) {
-        & $InnoCompiler /Qp "/O$stage" "/DAppBinary=$outputName" installer.iss
+        & $InnoCompiler /Qp "/O$stage" "/DAppBinary=$outputName" "/DGuideHtml=$guideHtml" installer.iss
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     if ($Portable) {
@@ -71,7 +75,10 @@ try {
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Destination (Join-Path $portableStage 'README.md') -Force
         }
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE.txt') -Destination (Join-Path $portableStage 'LICENSE.txt')
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'docs') -Destination (Join-Path $portableStage 'docs') -Recurse
+        New-Item -ItemType Directory -Force -Path (Join-Path $portableStage 'docs\images') | Out-Null
+        Copy-Item -Path (Join-Path $PSScriptRoot 'docs\*.md') -Destination (Join-Path $portableStage 'docs')
+        Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'docs\images') -File | Where-Object { $_.Name -ne 'settings-example.png' } | Copy-Item -Destination (Join-Path $portableStage 'docs\images')
+        Copy-Item -LiteralPath $guideHtml -Destination (Join-Path $portableStage 'docs\USER_GUIDE.html')
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [System.IO.Compression.ZipFile]::CreateFromDirectory($portableStage, $portableZip)
     }

@@ -11,6 +11,7 @@ internal sealed class SettingsValues
     internal string ThemeMode;
     internal string[] Shortcuts;
     internal string TesseractPath;
+    internal string AvailableUpdateVersion;
 }
 
 internal sealed class SettingsWindow : Form
@@ -212,7 +213,8 @@ internal sealed class SettingsWindow : Form
         AddToSection(updateGroup, versionRow);
         autoUpdateCheck = CreateCheck("Проверять обновления раз в сутки", values.AutoUpdateCheck);
         AddToSection(updateGroup, autoUpdateCheck);
-        var updateButton = new Button { AutoSize = true, Text = "Проверить обновления…" };
+        var updateButton = new Button { AutoSize = true, Text = string.IsNullOrEmpty(values.AvailableUpdateVersion)
+            ? "Проверить обновления…" : "Доступна v" + values.AvailableUpdateVersion + " — обновить…" };
         UiTheme.SecondaryButton(updateButton);
         updateButton.Click += delegate { if (checkUpdates != null) checkUpdates(); };
         AddToSection(updateGroup, updateButton);
